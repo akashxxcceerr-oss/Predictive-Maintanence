@@ -1,3 +1,4 @@
+
 """
 app.py  –  Maintenova Flask Application
 ────────────────────────────────────────
@@ -38,6 +39,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 from feature_engineering import engineer_features, FEATURE_COLS_ENGINEERED
 
 load_dotenv()
+
+# Create output directory before configuring file logging
+os.makedirs("outputs", exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -157,13 +161,13 @@ def _ibm_status():
         "wml": {
             "configured":    wml_configured,
             "api_key_set":   wml_key,
-            "url_set":       wml_url,
-            "space_set":     wml_space,
-            "model_stored":  wml_model,
-            "deployed":      wml_deploy,
-            "url":           os.getenv("IBM_WML_URL", ""),
-            "model_uid":     os.getenv("IBM_WML_MODEL_UID",     "")[:8] + "…" if wml_model else "",
-            "deployment_uid":os.getenv("IBM_WML_DEPLOYMENT_UID","")[:8] + "…" if wml_deploy else "",
+            "url_set":      wml_url,
+            "space_set":    wml_space,
+            "model_stored": wml_model,
+            "deployed":     wml_deploy,
+            "url":          os.getenv("IBM_WML_URL", ""),
+            "model_uid":    os.getenv("IBM_WML_MODEL_UID", "")[:8] + "…" if wml_model else "",
+            "deployment_uid": os.getenv("IBM_WML_DEPLOYMENT_UID", "")[:8] + "…" if wml_deploy else "",
         },
         "cos": {
             "configured":   cos_configured,
@@ -171,7 +175,7 @@ def _ibm_status():
             "crn_set":      cos_crn,
             "endpoint_set": cos_endpoint,
             "bucket":       os.getenv("IBM_COS_BUCKET_NAME", "predictive-maintenance-bucket"),
-            "endpoint":     os.getenv("IBM_COS_ENDPOINT",    ""),
+            "endpoint":     os.getenv("IBM_COS_ENDPOINT", ""),
         },
         "sdk": {
             "wml_available": _check_pkg("ibm_watson_machine_learning"),
@@ -188,18 +192,18 @@ def _check_pkg(name):
 
 def _ibm_configured():
     """Quick check: are IBM credentials present?"""
-    wml_ok = bool(os.getenv("IBM_WML_API_KEY","").strip() and
-                  os.getenv("IBM_WML_URL","").strip() and
-                  os.getenv("IBM_WML_SPACE_ID","").strip())
-    cos_ok = bool(os.getenv("IBM_COS_API_KEY","").strip() and
-                  os.getenv("IBM_COS_INSTANCE_CRN","").strip())
+    wml_ok = bool(os.getenv("IBM_WML_API_KEY", "").strip() and
+                  os.getenv("IBM_WML_URL", "").strip() and
+                  os.getenv("IBM_WML_SPACE_ID", "").strip())
+    cos_ok = bool(os.getenv("IBM_COS_API_KEY", "").strip() and
+                  os.getenv("IBM_COS_INSTANCE_CRN", "").strip())
     return wml_ok or cos_ok
 
 @app.context_processor
 def inject_globals():
     """Make model_ready and ibm_any_configured available in every template."""
     return {
-        "model_ready":        MODEL_READY,
+        "model_ready": MODEL_READY,
         "ibm_any_configured": _ibm_configured(),
     }
 
@@ -210,15 +214,15 @@ def inject_globals():
 @app.route("/")
 def dashboard():
     best_model = METRICS.get("best_model", "—")
-    best_m     = METRICS.get(best_model, {})
+    best_m = METRICS.get(best_model, {})
     return render_template(
         "dashboard.html",
-        model_ready = MODEL_READY,
-        best_model  = best_model,
-        accuracy    = best_m.get("accuracy", 0),
-        f1_weighted = best_m.get("f1_weighted", 0),
-        metrics     = METRICS,
-        eval_report = EVAL_REPORT,
+        model_ready=MODEL_READY,
+        best_model=best_model,
+        accuracy=best_m.get("accuracy", 0),
+        f1_weighted=best_m.get("f1_weighted", 0),
+        metrics=METRICS,
+        eval_report=EVAL_REPORT,
     )
 
 
@@ -230,12 +234,12 @@ def machines():
 @app.route("/predict-page")
 def predict_page():
     best_model = METRICS.get("best_model", "—")
-    best_m     = METRICS.get(best_model, {})
+    best_m = METRICS.get(best_model, {})
     return render_template(
         "predict.html",
-        model_ready = MODEL_READY,
-        best_model  = best_model,
-        accuracy    = best_m.get("accuracy", 0),
+        model_ready=MODEL_READY,
+        best_model=best_model,
+        accuracy=best_m.get("accuracy", 0),
     )
 
 
@@ -243,9 +247,9 @@ def predict_page():
 def analytics():
     return render_template(
         "analytics.html",
-        model_ready = MODEL_READY,
-        metrics     = METRICS,
-        eval_report = EVAL_REPORT,
+        model_ready=MODEL_READY,
+        metrics=METRICS,
+        eval_report=EVAL_REPORT,
     )
 
 
@@ -284,20 +288,21 @@ def predict():
     if not body:
         return jsonify({"error": "Invalid JSON body"}), 400
 
-    required = ["machine_type", "air_temp_k", "proc_temp_k",
-                "rot_speed_rpm", "torque_nm", "tool_wear_min"]
+    required = [
+        "machine_type", "air_temp_k", "proc_temp_k",
+        "rot_speed_rpm", "torque_nm", "tool_wear_min"
+    ]
     missing = [f for f in required if f not in body]
     if missing:
         return jsonify({"error": f"Missing fields: {missing}"}), 400
 
     try:
-        # Validate ranges
         vf = {
-            "air_temp_k":    (200, 400),
-            "proc_temp_k":   (200, 400),
-            "rot_speed_rpm": (0,   6000),
-            "torque_nm":     (0,   300),
-            "tool_wear_min": (0,   500),
+            "air_temp_k": (200, 400),
+            "proc_temp_k": (200, 400),
+            "rot_speed_rpm": (0, 6000),
+            "torque_nm": (0, 300),
+            "tool_wear_min": (0, 500),
         }
         for field, (lo, hi) in vf.items():
             v = float(body[field])
@@ -305,11 +310,11 @@ def predict():
                 return jsonify({"error": f"{field} out of valid range [{lo}, {hi}]"}), 400
 
         row = pd.DataFrame([{
-            "machine_type":  str(body["machine_type"]).upper(),
-            "air_temp_k":    float(body["air_temp_k"]),
-            "proc_temp_k":   float(body["proc_temp_k"]),
+            "machine_type": str(body["machine_type"]).upper(),
+            "air_temp_k": float(body["air_temp_k"]),
+            "proc_temp_k": float(body["proc_temp_k"]),
             "rot_speed_rpm": float(body["rot_speed_rpm"]),
-            "torque_nm":     float(body["torque_nm"]),
+            "torque_nm": float(body["torque_nm"]),
             "tool_wear_min": float(body["tool_wear_min"]),
         }])
 
@@ -317,17 +322,17 @@ def predict():
             {"L": 0, "M": 1, "H": 2}
         ).fillna(1)
 
-        row  = engineer_features(row)
-        X    = row[FEATURE_COLS_ENGINEERED].values
+        row = engineer_features(row)
+        X = row[FEATURE_COLS_ENGINEERED].values
         X_sc = SCALER.transform(X)
 
-        pred  = int(CLF.predict(X_sc)[0])
+        pred = int(CLF.predict(X_sc)[0])
         label = LABEL_MAP.get(pred, "Unknown")
 
         response = {
             "class_id": pred,
-            "label":    label,
-            "code":     FAILURE_CODES.get(pred, "—"),
+            "label": label,
+            "code": FAILURE_CODES.get(pred, "—"),
         }
 
         if hasattr(CLF, "predict_proba"):
@@ -353,10 +358,10 @@ def predict():
 @app.route("/health")
 def health():
     return jsonify({
-        "status":      "ok" if MODEL_READY else "degraded",
+        "status": "ok" if MODEL_READY else "degraded",
         "model_ready": MODEL_READY,
-        "best_model":  METRICS.get("best_model", "unknown"),
-        "timestamp":   datetime.utcnow().isoformat() + "Z",
+        "best_model": METRICS.get("best_model", "unknown"),
+        "timestamp": datetime.utcnow().isoformat() + "Z",
     })
 
 
@@ -373,50 +378,47 @@ def api_dashboard():
         return jsonify({"error": "Dataset not available"}), 503
 
     total_machines = len(df)
-    failure_mask   = df.get("Target", pd.Series(dtype=int)) != 0
+    failure_mask = df.get("Target", pd.Series(dtype=int)) != 0
 
     if "Target" in df.columns:
-        total_failures   = int(failure_mask.sum())
-        normal_ops       = total_machines - total_failures
-        failure_rate     = round(total_failures / total_machines * 100, 2) if total_machines else 0
+        total_failures = int(failure_mask.sum())
+        normal_ops = total_machines - total_failures
+        failure_rate = round(total_failures / total_machines * 100, 2) if total_machines else 0
     else:
         total_failures = 0
-        normal_ops     = total_machines
-        failure_rate   = 0.0
+        normal_ops = total_machines
+        failure_rate = 0.0
 
-    # Failure type distribution
     failure_dist = {}
     if "failure_type" in df.columns:
         failure_dist = df["failure_type"].value_counts().to_dict()
 
-    # Machine type distribution
     type_dist = {}
     if "machine_type" in df.columns:
         type_dist = df["machine_type"].value_counts().to_dict()
 
-    # Temperature averages
     stats = {}
     for col in ["air_temp_k", "proc_temp_k", "rot_speed_rpm", "torque_nm", "tool_wear_min"]:
         if col in df.columns:
             stats[col] = {
                 "mean": round(float(df[col].mean()), 2),
-                "min":  round(float(df[col].min()),  2),
-                "max":  round(float(df[col].max()),  2),
-                "std":  round(float(df[col].std()),  2),
+                "min": round(float(df[col].min()), 2),
+                "max": round(float(df[col].max()), 2),
+                "std": round(float(df[col].std()), 2),
             }
 
     return jsonify({
-        "total_machines":  total_machines,
-        "normal_ops":      normal_ops,
-        "total_failures":  total_failures,
-        "failure_rate":    failure_rate,
+        "total_machines": total_machines,
+        "normal_ops": normal_ops,
+        "total_failures": total_failures,
+        "failure_rate": failure_rate,
         "machines_at_risk": int(df[failure_mask].shape[0]) if "Target" in df.columns else 0,
-        "failure_dist":    failure_dist,
-        "type_dist":       type_dist,
-        "sensor_stats":    stats,
-        "model_ready":     MODEL_READY,
-        "best_model":      METRICS.get("best_model", "—"),
-        "best_accuracy":   METRICS.get(METRICS.get("best_model",""), {}).get("accuracy", 0),
+        "failure_dist": failure_dist,
+        "type_dist": type_dist,
+        "sensor_stats": stats,
+        "model_ready": MODEL_READY,
+        "best_model": METRICS.get("best_model", "—"),
+        "best_accuracy": METRICS.get(METRICS.get("best_model", ""), {}).get("accuracy", 0),
     })
 
 
@@ -427,18 +429,18 @@ def api_machines():
     if df is None:
         return jsonify({"error": "Dataset not available"}), 503
 
-    page        = int(request.args.get("page",   1))
-    limit       = int(request.args.get("limit",  50))
-    mtype       = request.args.get("type",    "")
-    fail        = request.args.get("failure", "")
-    status_filt = request.args.get("status",  "")
+    page = int(request.args.get("page", 1))
+    limit = int(request.args.get("limit", 50))
+    mtype = request.args.get("type", "")
+    fail = request.args.get("failure", "")
+    status_filt = request.args.get("status", "")
 
     sub = df.copy()
     if mtype and "machine_type" in sub.columns:
         sub = sub[sub["machine_type"].str.upper() == mtype.upper()]
     if fail and "failure_type" in sub.columns:
         sub = sub[sub["failure_type"] == fail]
-    # Status filter: Healthy / Warning / Failure
+
     if status_filt and "Target" in sub.columns:
         tw_col = "tool_wear_min" if "tool_wear_min" in sub.columns else None
         if status_filt == "Failure":
@@ -450,7 +452,7 @@ def api_machines():
 
     total = len(sub)
     start = (page - 1) * limit
-    end   = start + limit
+    end = start + limit
     page_df = sub.iloc[start:end]
 
     def health_status(row):
@@ -464,16 +466,16 @@ def api_machines():
     records = []
     for _, row in page_df.iterrows():
         records.append({
-            "udi":         int(row.get("UDI", 0)),
-            "product_id":  str(row.get("Product ID", "—")),
-            "machine_type":str(row.get("machine_type", "—")),
-            "air_temp":    round(float(row.get("air_temp_k", 0)), 1),
-            "proc_temp":   round(float(row.get("proc_temp_k", 0)), 1),
-            "rot_speed":   int(row.get("rot_speed_rpm", 0)),
-            "torque":      round(float(row.get("torque_nm", 0)), 1),
-            "tool_wear":   int(row.get("tool_wear_min", 0)),
-            "failure_type":str(row.get("failure_type", "No Failure")),
-            "status":      health_status(row),
+            "udi": int(row.get("UDI", 0)),
+            "product_id": str(row.get("Product ID", "—")),
+            "machine_type": str(row.get("machine_type", "—")),
+            "air_temp": round(float(row.get("air_temp_k", 0)), 1),
+            "proc_temp": round(float(row.get("proc_temp_k", 0)), 1),
+            "rot_speed": int(row.get("rot_speed_rpm", 0)),
+            "torque": round(float(row.get("torque_nm", 0)), 1),
+            "tool_wear": int(row.get("tool_wear_min", 0)),
+            "failure_type": str(row.get("failure_type", "No Failure")),
+            "status": health_status(row),
         })
 
     return jsonify({"records": records, "total": total, "page": page, "limit": limit})
@@ -486,12 +488,10 @@ def api_analytics():
     if df is None:
         return jsonify({"error": "Dataset not available"}), 503
 
-    # Failure distribution
     failure_dist = {}
     if "failure_type" in df.columns:
         failure_dist = df["failure_type"].value_counts().to_dict()
 
-    # Machine type failure rate
     type_failure = {}
     if "machine_type" in df.columns and "Target" in df.columns:
         for t in df["machine_type"].unique():
@@ -499,30 +499,26 @@ def api_analytics():
             rate = round(sub["Target"].mean() * 100, 2)
             type_failure[t] = rate
 
-    # Tool wear buckets  (7 edges → 6 labels)
-    tw_bins   = [0, 50, 100, 150, 200, 250, 10000]
+    tw_bins = [0, 50, 100, 150, 200, 250, 10000]
     tw_labels = ["0-50", "50-100", "100-150", "150-200", "200-250", "250+"]
-    tw_dist   = {}
+    tw_dist = {}
     if "tool_wear_min" in df.columns:
         cuts = pd.cut(df["tool_wear_min"], bins=tw_bins, labels=tw_labels, right=False)
         tw_dist = cuts.value_counts().reindex(tw_labels).fillna(0).astype(int).to_dict()
 
-    # Speed distribution  (8 edges → 7 labels)
-    spd_bins   = [0, 1000, 1200, 1400, 1600, 1800, 2000, 10000]
-    spd_labels = ["<1000","1000-1200","1200-1400","1400-1600","1600-1800","1800-2000",">2000"]
-    spd_dist   = {}
+    spd_bins = [0, 1000, 1200, 1400, 1600, 1800, 2000, 10000]
+    spd_labels = ["<1000", "1000-1200", "1200-1400", "1400-1600", "1600-1800", "1800-2000", ">2000"]
+    spd_dist = {}
     if "rot_speed_rpm" in df.columns:
         cuts = pd.cut(df["rot_speed_rpm"], bins=spd_bins, labels=spd_labels, right=False)
         spd_dist = cuts.value_counts().reindex(spd_labels).fillna(0).astype(int).to_dict()
 
-    # Sensor correlations with failure
     correlations = {}
     if "Target" in df.columns:
         for col in ["air_temp_k", "proc_temp_k", "rot_speed_rpm", "torque_nm", "tool_wear_min"]:
             if col in df.columns:
                 correlations[col] = round(float(df[col].corr(df["Target"])), 4)
 
-    # Feature importance from model
     feat_importance = {}
     if MODEL_READY and hasattr(CLF, "feature_importances_"):
         feat_importance = {
@@ -531,14 +527,14 @@ def api_analytics():
         }
 
     return jsonify({
-        "failure_dist":    failure_dist,
-        "type_failure":    type_failure,
-        "tw_dist":         tw_dist,
-        "spd_dist":        spd_dist,
-        "correlations":    correlations,
+        "failure_dist": failure_dist,
+        "type_failure": type_failure,
+        "tw_dist": tw_dist,
+        "spd_dist": spd_dist,
+        "correlations": correlations,
         "feat_importance": feat_importance,
-        "metrics":         METRICS,
-        "eval_report":     EVAL_REPORT,
+        "metrics": METRICS,
+        "eval_report": EVAL_REPORT,
     })
 
 
@@ -556,7 +552,7 @@ def serve_output(filename):
 
 # ─────────────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    port  = int(os.getenv("PORT", 5000))
+    port = int(os.getenv("PORT", 5000))
     debug = os.getenv("FLASK_DEBUG", "false").lower() == "true"
     logger.info("Starting Maintenova – Predictive Maintenance API on port %d", port)
     app.run(host="0.0.0.0", port=port, debug=debug)
