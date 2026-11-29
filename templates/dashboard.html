@@ -1,0 +1,531 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Industrial Monitoring Center</h1>
+    <p>Real-time predictive maintenance analytics — Kaggle Predictive Maintenance Classification dataset</p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span class="badge badge-{% if model_ready %}healthy{% else %}critical{% endif %}">
+      <span class="status-dot {% if model_ready %}dot-healthy{% else %}dot-critical{% endif %}" style="width:6px;height:6px;"></span>
+      Model {% if model_ready %}Online{% else %}Offline{% endif %}
+    </span>
+  </div>
+</div>
+
+<!-- ── KPI Cards ──────────────────────────────────────────────────── -->
+<div class="grid-5 mb-6" id="kpiCards">
+  <div class="stat-card accent-primary">
+    <div class="stat-icon" style="background:rgba(59,130,246,.12);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#3B82F6" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+    </div>
+    <div class="stat-label">Total Machines</div>
+    <div class="stat-value text-primary" id="kpi-total">—</div>
+    <div class="stat-sub">in dataset</div>
+  </div>
+  <div class="stat-card accent-healthy">
+    <div class="stat-icon" style="background:rgba(34,197,94,.12);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+    </div>
+    <div class="stat-label">Normal Operations</div>
+    <div class="stat-value text-healthy" id="kpi-normal">—</div>
+    <div class="stat-sub">no failure detected</div>
+  </div>
+  <div class="stat-card accent-warning">
+    <div class="stat-icon" style="background:rgba(245,158,11,.12);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    </div>
+    <div class="stat-label">Machines at Risk</div>
+    <div class="stat-value text-warning" id="kpi-risk">—</div>
+    <div class="stat-sub">failure detected</div>
+  </div>
+  <div class="stat-card accent-critical">
+    <div class="stat-icon" style="background:rgba(239,68,68,.12);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    </div>
+    <div class="stat-label">Predicted Failures</div>
+    <div class="stat-value text-critical" id="kpi-failures">—</div>
+    <div class="stat-sub">from ML model</div>
+  </div>
+  <div class="stat-card accent-cyan">
+    <div class="stat-icon" style="background:rgba(6,182,212,.12);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#06B6D4" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    </div>
+    <div class="stat-label">Failure Rate</div>
+    <div class="stat-value text-cyan" id="kpi-rate">—</div>
+    <div class="stat-sub">of total dataset</div>
+  </div>
+</div>
+
+<!-- ── Model Status Bar ───────────────────────────────────────────── -->
+<div class="card mb-6" style="padding:0;">
+  <div class="model-status-bar">
+    <div class="model-status-item">
+      <span class="status-dot {% if model_ready %}dot-healthy{% else %}dot-critical{% endif %}"></span>
+      <span class="msb-key">ML Model</span>
+      <span>{% if model_ready %}Ready{% else %}Not Loaded{% endif %}</span>
+    </div>
+    <div class="msb-divider"></div>
+    <div class="model-status-item">
+      <span class="msb-key">Best Model</span>
+      <span class="badge badge-cyan">{{ best_model }}</span>
+    </div>
+    <div class="msb-divider"></div>
+    <div class="model-status-item">
+      <span class="msb-key">Accuracy</span>
+      <span class="badge badge-healthy">{{ "%.2f"|format(accuracy * 100) }}%</span>
+    </div>
+    <div class="msb-divider"></div>
+    <div class="model-status-item">
+      <span class="msb-key">F1-Weighted</span>
+      <span class="badge badge-info">{{ "%.4f"|format(f1_weighted) }}</span>
+    </div>
+    {% if eval_report %}
+    <div class="msb-divider"></div>
+    <div class="model-status-item">
+      <span class="msb-key">ROC-AUC</span>
+      <span class="badge badge-cyan">{{ "%.4f"|format(eval_report.get('macro_roc_auc', 0)) }}</span>
+    </div>
+    <div class="msb-divider"></div>
+    <div class="model-status-item">
+      <span class="msb-key">SMOTE</span>
+      <span class="badge {% if eval_report.get('smote_used') %}badge-healthy{% else %}badge-muted{% endif %}">
+        {% if eval_report.get('smote_used') %}Applied{% else %}Not used{% endif %}
+      </span>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ── Charts Row 1 ───────────────────────────────────────────────── -->
+<div class="grid-2 mb-6">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(239,68,68,.1);">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#EF4444" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div>
+        Failure Type Distribution
+      </div>
+      <span class="badge badge-muted">Dataset</span>
+    </div>
+    <div class="chart-container">
+      <canvas id="chartFailureDist"></canvas>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(34,197,94,.1);">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#22C55E" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+        </div>
+        Machine Health Distribution
+      </div>
+      <span class="badge badge-muted">Dataset</span>
+    </div>
+    <div class="chart-container">
+      <canvas id="chartHealthDist"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ── Charts Row 2 ───────────────────────────────────────────────── -->
+<div class="grid-3 mb-6">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(245,158,11,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#F59E0B" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+        </div>
+        Temperature Monitoring
+      </div>
+    </div>
+    <div id="tempStats">
+      <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:14px;">
+        <div>
+          <div class="flex-between" style="font-size:.8rem;margin-bottom:6px;">
+            <span class="text-muted">Air Temperature</span>
+            <span id="airTempMean" class="text-primary font-semibold">—</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill fill-primary" id="airTempBar" style="width:0%"></div></div>
+        </div>
+        <div>
+          <div class="flex-between" style="font-size:.8rem;margin-bottom:6px;">
+            <span class="text-muted">Process Temperature</span>
+            <span id="procTempMean" class="text-warning font-semibold">—</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill fill-warning" id="procTempBar" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="chart-container-sm">
+        <canvas id="chartTemp"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(59,130,246,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+        </div>
+        Rotational Speed
+      </div>
+    </div>
+    <div id="rpmStats">
+      <div class="flex-between" style="font-size:.8rem;margin-bottom:5px;">
+        <span class="text-muted">Mean RPM</span>
+        <span id="rpmMean" class="text-primary font-semibold">—</span>
+      </div>
+      <div class="flex-between" style="font-size:.8rem;margin-bottom:14px;">
+        <span class="text-muted">Range</span>
+        <span id="rpmRange" class="text-muted">—</span>
+      </div>
+      <div class="chart-container">
+        <canvas id="chartRpm"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(139,92,246,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#8B5CF6" stroke-width="2"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
+        </div>
+        Tool Wear Analysis
+      </div>
+    </div>
+    <div>
+      <div class="flex-between" style="font-size:.8rem;margin-bottom:5px;">
+        <span class="text-muted">Mean Wear</span>
+        <span id="wearMean" class="text-warning font-semibold">—</span>
+      </div>
+      <div class="flex-between" style="font-size:.8rem;margin-bottom:14px;">
+        <span class="text-muted">Max Wear</span>
+        <span id="wearMax" class="text-critical font-semibold">—</span>
+      </div>
+      <div class="chart-container">
+        <canvas id="chartWear"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Bottom Row ─────────────────────────────────────────────────── -->
+<div class="grid-2 mb-6">
+  <!-- Model Performance Summary -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(59,130,246,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        Model Performance Comparison
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Accuracy</th>
+            <th>F1 Weighted</th>
+            <th>CV Mean</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for name, m in metrics.items() %}
+          {% if name != 'best_model' and m is mapping %}
+          <tr>
+            <td style="font-weight:600;">
+              {{ name }}
+              {% if name == best_model %}
+              <span class="badge badge-cyan" style="margin-left:6px;">Best</span>
+              {% endif %}
+            </td>
+            <td class="{% if m.accuracy > 0.95 %}text-healthy{% elif m.accuracy > 0.8 %}text-warning{% else %}text-critical{% endif %} font-semibold">
+              {{ "%.2f"|format(m.accuracy * 100) }}%
+            </td>
+            <td class="text-muted">{{ "%.4f"|format(m.f1_weighted) }}</td>
+            <td class="text-muted">{{ "%.4f"|format(m.cv_mean) }}</td>
+            <td>
+              {% if m.accuracy > 0.95 %}
+              <span class="badge badge-healthy">Excellent</span>
+              {% elif m.accuracy > 0.80 %}
+              <span class="badge badge-warning">Good</span>
+              {% else %}
+              <span class="badge badge-critical">Poor</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Failure Classification Reference -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(239,68,68,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#EF4444" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </div>
+        Failure Classification Reference
+      </div>
+    </div>
+    <div id="failureRefList">
+      {% set failure_types = [
+        ('No Failure',              'Normal operation. No maintenance required.',   'healthy'),
+        ('Heat Dissipation Failure','Cooling system issue. Inspect ventilation.',    'warning'),
+        ('Overstrain Failure',      'Mechanical overload. Reduce operating load.',   'warning'),
+        ('Power Failure',           'Electrical issue. Inspect power supply.',       'critical'),
+        ('Tool Wear Failure',       'Tool wear exceeded threshold. Replace tool.',   'warning'),
+        ('Random Failures',         'Unclassified failure. Full inspection needed.', 'critical'),
+      ] %}
+      {% for label, action, lvl in failure_types %}
+      <div class="alert-item">
+        <div class="alert-dot {% if lvl == 'healthy' %}dot-healthy{% elif lvl == 'warning' %}dot-warning{% else %}dot-critical{% endif %}"></div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:.845rem;font-weight:600;" class="truncate">{{ label }}</div>
+          <div style="font-size:.75rem;color:var(--text-2);">{{ action }}</div>
+        </div>
+        <span class="badge badge-{{ lvl }}">{{ lvl|capitalize }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- ── Maintenance Recommendations ────────────────────────────────── -->
+<div class="card mb-6">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(6,182,212,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      </div>
+      Maintenance Recommendations
+    </div>
+  </div>
+  <div class="grid-3">
+    <div style="background:var(--bg-base);border-radius:10px;padding:18px;border:1px solid var(--border-light);">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+        <span class="status-dot dot-healthy"></span>
+        <span style="font-size:.875rem;font-weight:700;color:var(--healthy);">Preventive Actions</span>
+      </div>
+      <ul style="list-style:none;font-size:.8rem;color:var(--text-2);display:flex;flex-direction:column;gap:7px;">
+        <li style="display:flex;gap:8px;"><span style="color:var(--healthy);font-weight:700;">→</span>Monitor tool wear every 50 operating hours</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--healthy);font-weight:700;">→</span>Check temperature differential (target: 8–12 K)</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--healthy);font-weight:700;">→</span>Verify rotational speed stays 1200–1800 RPM</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--healthy);font-weight:700;">→</span>Inspect power draw at machine startup</li>
+      </ul>
+    </div>
+    <div style="background:var(--bg-base);border-radius:10px;padding:18px;border:1px solid var(--border-light);">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+        <span class="status-dot dot-warning"></span>
+        <span style="font-size:.875rem;font-weight:700;color:var(--warning);">Warning Thresholds</span>
+      </div>
+      <ul style="list-style:none;font-size:.8rem;color:var(--text-2);display:flex;flex-direction:column;gap:7px;">
+        <li style="display:flex;gap:8px;"><span style="color:var(--warning);font-weight:700;">→</span>Tool Wear &gt; 200 min → schedule replacement</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--warning);font-weight:700;">→</span>Torque &gt; 65 Nm → reduce load</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--warning);font-weight:700;">→</span>Temp diff &lt; 8 K → check cooling system</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--warning);font-weight:700;">→</span>Speed &gt; 2500 RPM → inspect bearings</li>
+      </ul>
+    </div>
+    <div style="background:var(--bg-base);border-radius:10px;padding:18px;border:1px solid var(--border-light);">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+        <span class="status-dot dot-critical"></span>
+        <span style="font-size:.875rem;font-weight:700;color:var(--critical);">Critical Actions</span>
+      </div>
+      <ul style="list-style:none;font-size:.8rem;color:var(--text-2);display:flex;flex-direction:column;gap:7px;">
+        <li style="display:flex;gap:8px;"><span style="color:var(--critical);font-weight:700;">→</span>Tool Wear &gt; 250 min → immediate replacement</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--critical);font-weight:700;">→</span>Power Failure detected → halt operations</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--critical);font-weight:700;">→</span>Overstrain detected → reduce load by 30%</li>
+        <li style="display:flex;gap:8px;"><span style="color:var(--critical);font-weight:700;">→</span>Heat failure → emergency cooling check</li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.__initPageCharts = async function() {
+  const [data, analytics] = await Promise.all([
+    apiFetch('/api/dashboard'),
+    apiFetch('/api/analytics'),
+  ]);
+  if (!data) return;
+
+  // KPI Cards
+  document.getElementById('kpi-total').textContent    = data.total_machines.toLocaleString();
+  document.getElementById('kpi-normal').textContent   = data.normal_ops.toLocaleString();
+  document.getElementById('kpi-risk').textContent     = data.machines_at_risk.toLocaleString();
+  document.getElementById('kpi-failures').textContent = data.total_failures.toLocaleString();
+  document.getElementById('kpi-rate').textContent     = data.failure_rate + '%';
+
+  // Sensor stats
+  const ss = data.sensor_stats || {};
+  if (ss.air_temp_k) {
+    document.getElementById('airTempMean').textContent = ss.air_temp_k.mean + ' K';
+    const airPct = ((ss.air_temp_k.mean - 290) / 20 * 100).toFixed(0);
+    document.getElementById('airTempBar').style.width = Math.max(10, Math.min(100, airPct)) + '%';
+  }
+  if (ss.proc_temp_k) {
+    document.getElementById('procTempMean').textContent = ss.proc_temp_k.mean + ' K';
+    const procPct = ((ss.proc_temp_k.mean - 305) / 15 * 100).toFixed(0);
+    document.getElementById('procTempBar').style.width = Math.max(10, Math.min(100, procPct)) + '%';
+  }
+  if (ss.rot_speed_rpm) {
+    document.getElementById('rpmMean').textContent  = ss.rot_speed_rpm.mean + ' rpm';
+    document.getElementById('rpmRange').textContent = ss.rot_speed_rpm.min + ' – ' + ss.rot_speed_rpm.max + ' rpm';
+  }
+  if (ss.tool_wear_min) {
+    document.getElementById('wearMean').textContent = ss.tool_wear_min.mean + ' min';
+    document.getElementById('wearMax').textContent  = ss.tool_wear_min.max + ' min';
+  }
+
+  const COLORS = {
+    'No Failure': '#15803D',
+    'Heat Dissipation Failure': '#B45309',
+    'Overstrain Failure': '#6D28D9',
+    'Power Failure': '#B91C1C',
+    'Tool Wear Failure': '#1D4ED8',
+    'Random Failures': '#0F766E',
+  };
+
+  // Chart 1: Failure Distribution (Doughnut)
+  const fd = data.failure_dist || {};
+  const fdLabels = Object.keys(fd);
+  const fdValues = Object.values(fd);
+  new Chart(document.getElementById('chartFailureDist'), {
+    type: 'doughnut',
+    data: {
+      labels: fdLabels,
+      datasets: [{
+        data: fdValues,
+        backgroundColor: fdLabels.map(l => COLORS[l] || '#64748B'),
+        borderWidth: 2,
+        borderColor: '#FFFFFF',
+        hoverOffset: 8,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { font: { size: 11 }, padding: 12, color: '#475569' } } },
+      cutout: '65%',
+    }
+  });
+
+  // Chart 2: Health Distribution (Pie)
+  const normal  = data.normal_ops;
+  const failure = data.total_failures;
+  new Chart(document.getElementById('chartHealthDist'), {
+    type: 'pie',
+    data: {
+      labels: ['Normal Operation', 'Failure Detected'],
+      datasets: [{ data: [normal, failure], backgroundColor: ['#15803D', '#B91C1C'], borderWidth: 2, borderColor: '#FFFFFF', hoverOffset: 8 }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#475569' } } } }
+  });
+
+  // Chart 3: Temperature bar
+  if (ss.air_temp_k && ss.proc_temp_k) {
+    new Chart(document.getElementById('chartTemp'), {
+      type: 'bar',
+      data: {
+        labels: ['Air Min', 'Air Avg', 'Air Max', 'Proc Min', 'Proc Avg', 'Proc Max'],
+        datasets: [{
+          label: 'Temperature (K)',
+          data: [ss.air_temp_k.min, ss.air_temp_k.mean, ss.air_temp_k.max, ss.proc_temp_k.min, ss.proc_temp_k.mean, ss.proc_temp_k.max],
+          backgroundColor: ['rgba(29,78,216,.55)','rgba(29,78,216,.88)','rgba(29,78,216,.55)','rgba(180,83,9,.55)','rgba(180,83,9,.88)','rgba(180,83,9,.55)'],
+          borderRadius: 4,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: { grid: { color: '#E2E8F0' }, ticks: { color: '#64748B' }, min: 290 },
+          x: { grid: { display: false }, ticks: { color: '#64748B', font: { size: 9 } } }
+        }
+      }
+    });
+  }
+
+  // Chart 4: RPM distribution bar
+  if (ss.rot_speed_rpm) {
+    const rpmLabels = ['Min','−2σ','Mean','+2σ','Max'];
+    const s = ss.rot_speed_rpm;
+    new Chart(document.getElementById('chartRpm'), {
+      type: 'bar',
+      data: {
+        labels: rpmLabels,
+        datasets: [{
+          label: 'RPM',
+          data: [s.min, Math.max(0,s.mean-2*s.std), s.mean, s.mean+2*s.std, s.max],
+          backgroundColor: ['rgba(29,78,216,.5)','rgba(29,78,216,.68)','rgba(29,78,216,.9)','rgba(29,78,216,.68)','rgba(29,78,216,.5)'],
+          borderRadius: 4,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: { grid: { color: '#E2E8F0' }, ticks: { color: '#64748B' } },
+          x: { grid: { display: false }, ticks: { color: '#64748B' } }
+        }
+      }
+    });
+  }
+
+  // Chart 5: Tool wear – real bucketed data from /api/analytics
+  const twDist = (analytics && analytics.tw_dist) ? analytics.tw_dist : null;
+  if (twDist) {
+    const twLabels = Object.keys(twDist);
+    const twValues = Object.values(twDist);
+    const twColors = ['#15803DCC','#15803DCC','#B45309CC','#B45309CC','#B91C1CCC','#B91C1CCC'];
+    new Chart(document.getElementById('chartWear'), {
+      type: 'bar',
+      data: {
+        labels: twLabels,
+        datasets: [{
+          label: 'Machines',
+          data: twValues,
+          backgroundColor: twColors,
+          borderRadius: 4,
+          borderSkipped: false,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: { grid: { color: '#E2E8F0' }, ticks: { color: '#64748B' } },
+          x: { grid: { display: false }, ticks: { color: '#475569', font: { size: 10 } } }
+        }
+      }
+    });
+  } else if (ss.tool_wear_min) {
+    new Chart(document.getElementById('chartWear'), {
+      type: 'bar',
+      data: {
+        labels: ['0-50','50-100','100-150','150-200','200-250','250+'],
+        datasets: [{ label:'Machines', data:[0,0,0,0,0,0], backgroundColor:'#1D4ED8CC', borderRadius:4 }]
+      },
+      options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+        scales:{ y:{grid:{color:'#E2E8F0'},ticks:{color:'#64748B'}}, x:{grid:{display:false},ticks:{color:'#475569'}} }
+      }
+    });
+  }
+};
+</script>
+{% endblock %}

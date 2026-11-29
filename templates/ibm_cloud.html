@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% block title %}IBM Cloud Integration{% endblock %}
+{% block page_title %}IBM Cloud Integration{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>IBM Cloud Integration</h1>
+    <p>Watson Machine Learning, Cloud Object Storage, and Watson Studio configuration status</p>
+  </div>
+  {% if ibm.wml.configured and ibm.cos.configured %}
+  <span class="badge badge-healthy">
+    <span class="status-dot dot-healthy" style="width:6px;height:6px;"></span>
+    Fully Connected
+  </span>
+  {% elif ibm.wml.configured or ibm.cos.configured %}
+  <span class="badge badge-warning">Partial</span>
+  {% else %}
+  <span class="badge badge-critical">Not Connected</span>
+  {% endif %}
+</div>
+
+<!-- ── Overall Status Banner ─────────────────────────────────────── -->
+{% if ibm.wml.configured and ibm.cos.configured %}
+<div class="result-box result-box-normal mb-6" style="margin-top:0;">
+  <div class="result-heading text-healthy">IBM Cloud Services Configured</div>
+  <div class="result-sub">Credentials detected for Watson ML and Cloud Object Storage. Run <code>python main.py --pipeline deploy</code> to deploy model.</div>
+</div>
+{% elif ibm.wml.configured or ibm.cos.configured %}
+<div class="result-box result-box-warning mb-6" style="margin-top:0;">
+  <div class="result-heading text-warning">Partial IBM Cloud Configuration</div>
+  <div class="result-sub">Some services are configured. Complete the missing credentials in your <code>.env</code> file to enable full cloud integration.</div>
+</div>
+{% else %}
+<div class="result-box result-box-critical mb-6" style="margin-top:0;">
+  <div class="result-heading text-critical">IBM Cloud Not Connected</div>
+  <div class="result-sub">No IBM Cloud credentials found. Add credentials to your <code>.env</code> file. Local model inference remains fully functional.</div>
+</div>
+{% endif %}
+
+<div class="grid-2 mb-6">
+
+  <!-- ── Watson ML Card ───────────────────────────────────────────── -->
+  <div class="cloud-service-card">
+    <div class="cloud-service-header">
+      <div>
+        <div class="cloud-service-name" style="display:flex;align-items:center;gap:8px;">
+          <span style="color:var(--cyan);">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </span>
+          IBM Watson Machine Learning
+        </div>
+        <div class="cloud-service-desc">Deploy and serve the trained predictive maintenance model on IBM Cloud.</div>
+      </div>
+      {% if ibm.wml.configured %}
+      <span class="badge badge-healthy">Configured</span>
+      {% else %}
+      <span class="badge badge-critical">Not Connected</span>
+      {% endif %}
+    </div>
+
+    <div style="margin-top:4px;">
+      {% set wml_items = [
+        ('API Key',           ibm.wml.api_key_set,   'IBM_WML_API_KEY'),
+        ('Service URL',       ibm.wml.url_set,       'IBM_WML_URL'),
+        ('Space ID',          ibm.wml.space_set,     'IBM_WML_SPACE_ID'),
+        ('Model Stored (UID)',ibm.wml.model_stored,  'IBM_WML_MODEL_UID'),
+        ('Deployment Active', ibm.wml.deployed,      'IBM_WML_DEPLOYMENT_UID'),
+      ] %}
+      {% for label, is_set, env_key in wml_items %}
+      <div class="credential-row">
+        <div>
+          <span class="credential-label">{{ label }}</span>
+          <span class="credential-key">{{ env_key }}</span>
+        </div>
+        {% if is_set %}
+        <span class="badge badge-healthy">✓ Set</span>
+        {% else %}
+        <span class="badge badge-critical">✗ Missing</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if ibm.wml.url %}
+    <div class="cloud-service-meta" style="margin-top:10px;">Service URL: <span>{{ ibm.wml.url }}</span></div>
+    {% endif %}
+    {% if ibm.wml.model_uid %}
+    <div class="cloud-service-meta">Model UID: <span class="font-mono">{{ ibm.wml.model_uid }}</span></div>
+    {% endif %}
+    {% if ibm.wml.deployment_uid %}
+    <div class="cloud-service-meta">Deployment UID: <span class="font-mono">{{ ibm.wml.deployment_uid }}</span></div>
+    {% endif %}
+
+    <div class="cloud-service-meta" style="margin-top:10px;">
+      SDK:
+      {% if ibm.sdk.wml_available %}
+      <span class="badge badge-healthy" style="margin-left:4px;">ibm-watson-machine-learning installed</span>
+      {% else %}
+      <span class="badge badge-warning" style="margin-left:4px;">SDK not installed</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ── Cloud Object Storage Card ────────────────────────────────── -->
+  <div class="cloud-service-card">
+    <div class="cloud-service-header">
+      <div>
+        <div class="cloud-service-name" style="display:flex;align-items:center;gap:8px;">
+          <span style="color:var(--primary);">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+          </span>
+          IBM Cloud Object Storage
+        </div>
+        <div class="cloud-service-desc">Store model artifacts, datasets, and prediction reports.</div>
+      </div>
+      {% if ibm.cos.configured %}
+      <span class="badge badge-healthy">Configured</span>
+      {% else %}
+      <span class="badge badge-critical">Not Connected</span>
+      {% endif %}
+    </div>
+
+    <div style="margin-top:4px;">
+      {% set cos_items = [
+        ('API Key',              ibm.cos.api_key_set,  'IBM_COS_API_KEY'),
+        ('Instance CRN',         ibm.cos.crn_set,      'IBM_COS_INSTANCE_CRN'),
+        ('Endpoint URL',         ibm.cos.endpoint_set, 'IBM_COS_ENDPOINT'),
+        ('Bucket Name',          ibm.cos.bucket != 'predictive-maintenance-bucket' or ibm.cos.api_key_set, 'IBM_COS_BUCKET_NAME'),
+      ] %}
+      {% for label, is_set, env_key in cos_items %}
+      <div class="credential-row">
+        <div>
+          <span class="credential-label">{{ label }}</span>
+          <span class="credential-key">{{ env_key }}</span>
+        </div>
+        {% if is_set %}
+        <span class="badge badge-healthy">✓ Set</span>
+        {% else %}
+        <span class="badge badge-critical">✗ Missing</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="cloud-service-meta" style="margin-top:10px;">
+      Bucket: <span class="font-mono">{{ ibm.cos.bucket }}</span>
+    </div>
+    {% if ibm.cos.endpoint %}
+    <div class="cloud-service-meta">Endpoint: <span>{{ ibm.cos.endpoint }}</span></div>
+    {% endif %}
+
+    <div class="cloud-service-meta" style="margin-top:10px;">
+      SDK:
+      {% if ibm.sdk.cos_available %}
+      <span class="badge badge-healthy" style="margin-left:4px;">ibm-cos-sdk installed</span>
+      {% else %}
+      <span class="badge badge-warning" style="margin-left:4px;">SDK not installed</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- ── Watson Studio Card ─────────────────────────────────────────── -->
+<div class="cloud-service-card mb-6">
+  <div class="cloud-service-header">
+    <div>
+      <div class="cloud-service-name" style="display:flex;align-items:center;gap:8px;">
+        <span style="color:var(--purple);">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        </span>
+        IBM Watson Studio
+      </div>
+      <div class="cloud-service-desc">Project workspace for model development, experimentation, and notebook management.</div>
+    </div>
+    <span class="badge badge-muted">Manual Setup</span>
+  </div>
+  <div style="font-size:.82rem;color:var(--text-2);margin-top:8px;display:flex;flex-direction:column;gap:6px;line-height:1.7;">
+    <p>Watson Studio is used for the model development workflow. The predictive maintenance model was developed in <code>notebooks/predictive_maintenance_analysis.ipynb</code>.</p>
+    <p>To connect Watson Studio: create a project in IBM Cloud, link the Watson ML service to the project, and configure the Space ID in <code>.env</code>.</p>
+  </div>
+</div>
+
+<!-- ── Setup Guide ────────────────────────────────────────────────── -->
+<div class="card mb-6">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(59,130,246,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+      </div>
+      IBM Cloud Setup Guide
+    </div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:14px;font-size:.83rem;color:var(--text-2);">
+
+    <div style="background:var(--bg-base);padding:16px 18px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:700;color:var(--primary);margin-bottom:8px;font-size:.85rem;">Step 1 — Create IBM Cloud Lite Account</div>
+      <ol style="margin-left:16px;display:flex;flex-direction:column;gap:5px;line-height:1.6;">
+        <li>Go to <a href="https://cloud.ibm.com/registration" target="_blank" style="color:var(--cyan);">cloud.ibm.com/registration</a></li>
+        <li>Create a free Lite account (no credit card required)</li>
+        <li>Verify your email address</li>
+      </ol>
+    </div>
+
+    <div style="background:var(--bg-base);padding:16px 18px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:700;color:var(--primary);margin-bottom:8px;font-size:.85rem;">Step 2 — Create Watson Machine Learning Service</div>
+      <ol style="margin-left:16px;display:flex;flex-direction:column;gap:5px;line-height:1.6;">
+        <li>In IBM Cloud Catalog, search for "Machine Learning"</li>
+        <li>Select the <strong>Lite</strong> plan and create the service</li>
+        <li>Go to Service Credentials → New Credential → copy the <code>apikey</code></li>
+        <li>Create a Deployment Space: Manage → Deployment Spaces → New Space</li>
+        <li>Copy the Space ID from the space settings</li>
+      </ol>
+    </div>
+
+    <div style="background:var(--bg-base);padding:16px 18px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:700;color:var(--primary);margin-bottom:8px;font-size:.85rem;">Step 3 — Create Cloud Object Storage</div>
+      <ol style="margin-left:16px;display:flex;flex-direction:column;gap:5px;line-height:1.6;">
+        <li>Search for "Object Storage" in IBM Cloud Catalog</li>
+        <li>Select the <strong>Lite</strong> plan (25 GB free)</li>
+        <li>Go to Service Credentials → New Credential → enable HMAC → copy <code>apikey</code> and CRN</li>
+        <li>Note the service endpoint from the configuration tab</li>
+      </ol>
+    </div>
+
+    <div style="background:var(--bg-base);padding:16px 18px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:700;color:var(--primary);margin-bottom:8px;font-size:.85rem;">Step 4 — Configure .env File</div>
+      <pre style="font-family:'Consolas','JetBrains Mono',monospace;font-size:.8rem;color:var(--text);background:var(--bg-card);padding:14px;border-radius:8px;overflow-x:auto;margin-top:6px;border:1px solid var(--border);line-height:1.8;"># Watson Machine Learning
+IBM_WML_API_KEY=your-wml-api-key
+IBM_WML_URL=https://us-south.ml.cloud.ibm.com
+IBM_WML_SPACE_ID=your-deployment-space-id
+
+# Cloud Object Storage
+IBM_COS_API_KEY=your-cos-api-key
+IBM_COS_INSTANCE_CRN=crn:v1:bluemix:public:cloud-object-storage:...
+IBM_COS_ENDPOINT=https://s3.us-south.cloud-object-storage.appdomain.cloud
+IBM_COS_BUCKET_NAME=predictive-maintenance-bucket</pre>
+    </div>
+
+    <div style="background:var(--bg-base);padding:16px 18px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:700;color:var(--primary);margin-bottom:8px;font-size:.85rem;">Step 5 — Deploy Model</div>
+      <pre style="font-family:'Consolas','JetBrains Mono',monospace;font-size:.8rem;color:var(--text);background:var(--bg-card);padding:14px;border-radius:8px;overflow-x:auto;margin-top:6px;border:1px solid var(--border);line-height:1.8;"># Deploy to IBM Watson ML
+python main.py --pipeline deploy
+
+# Upload dataset and artifacts to COS
+python main.py --pipeline upload_cos</pre>
+    </div>
+  </div>
+</div>
+
+<!-- ── Local Fallback Notice ──────────────────────────────────────── -->
+<div class="card mb-6" style="border-color:rgba(6,182,212,.25);">
+  <div class="card-header">
+    <div class="card-title text-cyan">
+      <div class="card-icon" style="background:rgba(6,182,212,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      </div>
+      Local Model Inference — Always Available
+    </div>
+    <span class="badge badge-healthy">Active</span>
+  </div>
+  <div style="font-size:.83rem;color:var(--text-2);line-height:1.7;">
+    <p>The trained <strong>GradientBoosting</strong> model is loaded locally from <code>models/best_model.joblib</code>. All predictions run locally regardless of IBM Cloud connection status.</p>
+    <p style="margin-top:8px;">IBM Cloud deployment adds a cloud-hosted inference endpoint as an alternative to the local model. The local model is always used as the fallback.</p>
+  </div>
+</div>
+{% endblock %}

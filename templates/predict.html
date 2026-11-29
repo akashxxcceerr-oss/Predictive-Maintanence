@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% block title %}Failure Prediction{% endblock %}
+{% block page_title %}Failure Prediction{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Machine Failure Prediction</h1>
+    <p>Enter sensor readings to predict failure type using the trained <strong class="text-cyan">{{ best_model }}</strong> model</p>
+  </div>
+  {% if model_ready %}
+  <span class="badge badge-healthy">
+    <span class="status-dot dot-healthy" style="width:6px;height:6px;"></span>
+    Model Ready
+  </span>
+  {% else %}
+  <span class="badge badge-critical">Model Offline</span>
+  {% endif %}
+</div>
+
+<div class="grid-1-2">
+
+  <!-- ── Prediction Form ─────────────────────────────────────────── -->
+  <div style="display:flex;flex-direction:column;gap:18px;">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <div class="card-icon" style="background:rgba(59,130,246,.1);">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></svg>
+          </div>
+          Sensor Input Parameters
+        </div>
+      </div>
+
+      {% if not model_ready %}
+      <div class="result-box result-box-critical" style="margin-top:0;margin-bottom:16px;">
+        <div class="result-heading text-critical" style="font-size:.95rem;">Model Not Loaded</div>
+        <div class="result-sub">Run: <code>python main.py --pipeline train</code> to train and save the model.</div>
+      </div>
+      {% endif %}
+
+      <form id="predictForm">
+        <div class="form-group">
+          <label class="form-label">Product Type</label>
+          <select name="machine_type" class="form-select" required>
+            <option value="L">L — Low Quality Grade</option>
+            <option value="M" selected>M — Medium Quality Grade</option>
+            <option value="H">H — High Quality Grade</option>
+          </select>
+          <div class="form-hint">Machine quality tier affects failure probability thresholds</div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Air Temperature</label>
+            <div class="input-group">
+              <input type="number" name="air_temp_k" class="form-input" value="298.5" step="0.1" min="200" max="400" required style="padding-right:28px;" />
+              <span class="input-suffix">K</span>
+            </div>
+            <div class="form-hint">Normal range: 295–305 K</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Process Temperature</label>
+            <div class="input-group">
+              <input type="number" name="proc_temp_k" class="form-input" value="308.7" step="0.1" min="200" max="400" required style="padding-right:28px;" />
+              <span class="input-suffix">K</span>
+            </div>
+            <div class="form-hint">Normal range: 305–315 K</div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Rotational Speed</label>
+            <div class="input-group">
+              <input type="number" name="rot_speed_rpm" class="form-input" value="1551" step="1" min="0" max="6000" required style="padding-right:40px;" />
+              <span class="input-suffix">rpm</span>
+            </div>
+            <div class="form-hint">Normal range: 1200–2000 rpm</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Torque</label>
+            <div class="input-group">
+              <input type="number" name="torque_nm" class="form-input" value="42.8" step="0.1" min="0" max="300" required style="padding-right:28px;" />
+              <span class="input-suffix">Nm</span>
+            </div>
+            <div class="form-hint">Normal range: 20–60 Nm</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Tool Wear</label>
+          <div class="input-group">
+            <input type="number" name="tool_wear_min" class="form-input" value="0" step="1" min="0" max="500" required style="padding-right:36px;" />
+            <span class="input-suffix">min</span>
+          </div>
+          <div class="form-hint">Cumulative wear time — alert threshold: 200 min</div>
+        </div>
+
+        <button type="submit" id="predictBtn" class="btn btn-primary btn-full btn-lg" {% if not model_ready %}disabled{% endif %}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="17" height="17"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          Run Failure Prediction
+        </button>
+      </form>
+
+      <div id="predictionResult" style="margin-top:0;"></div>
+    </div>
+
+    <!-- Quick Test Scenarios -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <div class="card-icon" style="background:rgba(6,182,212,.1);">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </div>
+          Quick Test Scenarios
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <button class="scenario-btn" onclick="loadScenario('normal')">
+          <span class="scenario-dot dot-healthy"></span>
+          <div><div style="font-weight:600;font-size:.83rem;">Normal Operation</div><div style="font-size:.72rem;color:var(--text-3);">All sensors in safe range</div></div>
+        </button>
+        <button class="scenario-btn" onclick="loadScenario('heat')">
+          <span class="scenario-dot dot-warning"></span>
+          <div><div style="font-weight:600;font-size:.83rem;">Heat Dissipation Failure</div><div style="font-size:.72rem;color:var(--text-3);">Low temp differential</div></div>
+        </button>
+        <button class="scenario-btn" onclick="loadScenario('overstrain')">
+          <span class="scenario-dot dot-warning"></span>
+          <div><div style="font-weight:600;font-size:.83rem;">Overstrain Failure</div><div style="font-size:.72rem;color:var(--text-3);">High torque + high wear</div></div>
+        </button>
+        <button class="scenario-btn" onclick="loadScenario('power')">
+          <span class="scenario-dot dot-critical"></span>
+          <div><div style="font-weight:600;font-size:.83rem;">Power Failure</div><div style="font-size:.72rem;color:var(--text-3);">Very high speed, very low torque</div></div>
+        </button>
+        <button class="scenario-btn" onclick="loadScenario('tool_wear')">
+          <span class="scenario-dot dot-warning"></span>
+          <div><div style="font-weight:600;font-size:.83rem;">Tool Wear Failure</div><div style="font-size:.72rem;color:var(--text-3);">Wear exceeds 200 min threshold</div></div>
+        </button>
+        <button class="scenario-btn" onclick="loadScenario('rnf')">
+          <span class="scenario-dot dot-critical"></span>
+          <div><div style="font-weight:600;font-size:.83rem;">Random Failure</div><div style="font-size:.72rem;color:var(--text-3);">Unclassified anomaly</div></div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Reference Panel ────────────────────────────────────────── -->
+  <div style="display:flex;flex-direction:column;gap:18px;">
+
+    <!-- Model Info -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <div class="card-icon" style="background:rgba(6,182,212,.1);">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </div>
+          Active Model
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+          <div class="stat-label" style="margin-bottom:4px;">Model</div>
+          <div style="font-size:.95rem;font-weight:700;color:var(--cyan);">{{ best_model }}</div>
+        </div>
+        <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+          <div class="stat-label" style="margin-bottom:4px;">Accuracy</div>
+          <div style="font-size:.95rem;font-weight:700;color:var(--healthy);">{{ "%.2f"|format(accuracy * 100) }}%</div>
+        </div>
+      </div>
+      <div style="margin-top:12px;font-size:.78rem;color:var(--text-2);background:var(--bg-base);padding:12px;border-radius:8px;border:1px solid var(--border-light);line-height:1.6;">
+        <strong style="color:var(--text-2);">Engineered Features:</strong> temperature differential, mechanical power (kW), tool wear rate, speed-torque ratio — derived from raw sensor inputs.
+      </div>
+    </div>
+
+    <!-- Failure Class Reference -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <div class="card-icon" style="background:rgba(239,68,68,.1);">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#EF4444" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </div>
+          Failure Classification Reference
+        </div>
+      </div>
+      {% set classes = [
+        (0, 'No Failure',               '—',   'healthy',  'Normal operation. No maintenance action needed.'),
+        (1, 'Heat Dissipation Failure',  'HDF', 'warning',  'Check cooling system, fans, and ventilation. Inspect temp sensors.'),
+        (2, 'Overstrain Failure',        'OSF', 'warning',  'Reduce machine load. Inspect mechanical components for fatigue.'),
+        (3, 'Power Failure',             'PWF', 'critical', 'Check power supply, electrical connections, and motor drive.'),
+        (4, 'Tool Wear Failure',         'TWF', 'warning',  'Replace cutting tool immediately. Verify wear measurement.'),
+        (5, 'Random Failures',           'RNF', 'critical', 'Perform comprehensive inspection of all subsystems.'),
+      ] %}
+      {% for cid, label, code, lvl, action in classes %}
+      <div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-light);">
+        <div style="font-size:.9rem;font-weight:800;width:22px;text-align:center;color:var(--text-3);flex-shrink:0;">{{ cid }}</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:.845rem;font-weight:600;">{{ label }}</div>
+          <div style="font-size:.72rem;color:var(--text-2);line-height:1.4;">{{ action }}</div>
+        </div>
+        <span class="badge badge-{{ lvl }}">{{ code }}</span>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Feature Engineering -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <div class="card-icon" style="background:rgba(139,92,246,.1);">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#8B5CF6" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          </div>
+          Engineered Features
+        </div>
+      </div>
+      <div class="feature-block">
+        <span class="feature-name">temp_diff</span> = proc_temp_k − air_temp_k
+        <div style="font-size:.72rem;margin-top:3px;color:var(--text-3);">Heat dissipation indicator (target: 8–12 K)</div>
+      </div>
+      <div class="feature-block">
+        <span class="feature-name">power_kw</span> = (rot_speed × torque × 2π / 60) / 1000
+        <div style="font-size:.72rem;margin-top:3px;color:var(--text-3);">Mechanical power in kilowatts</div>
+      </div>
+      <div class="feature-block">
+        <span class="feature-name">tool_wear_rate</span> = tool_wear_min / torque
+        <div style="font-size:.72rem;margin-top:3px;color:var(--text-3);">Wear progression per unit torque</div>
+      </div>
+      <div class="feature-block">
+        <span class="feature-name">speed_torque_ratio</span> = rot_speed / torque
+        <div style="font-size:.72rem;margin-top:3px;color:var(--text-3);">Power failure risk indicator</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const SCENARIOS = {
+  normal:     { machine_type:'M', air_temp_k:298.5, proc_temp_k:308.7, rot_speed_rpm:1551, torque_nm:42.8, tool_wear_min:0 },
+  heat:       { machine_type:'M', air_temp_k:302.0, proc_temp_k:308.5, rot_speed_rpm:1380, torque_nm:52.0, tool_wear_min:88 },
+  overstrain: { machine_type:'L', air_temp_k:298.4, proc_temp_k:308.2, rot_speed_rpm:1282, torque_nm:60.7, tool_wear_min:216 },
+  power:      { machine_type:'L', air_temp_k:298.9, proc_temp_k:309.1, rot_speed_rpm:2861, torque_nm:4.6,  tool_wear_min:143 },
+  tool_wear:  { machine_type:'L', air_temp_k:298.8, proc_temp_k:308.9, rot_speed_rpm:1455, torque_nm:41.3, tool_wear_min:208 },
+  rnf:        { machine_type:'L', air_temp_k:298.8, proc_temp_k:308.6, rot_speed_rpm:1408, torque_nm:46.3, tool_wear_min:3 },
+};
+
+function loadScenario(key) {
+  const s = SCENARIOS[key];
+  if (!s) return;
+  const f = document.getElementById('predictForm');
+  f.querySelector('[name="machine_type"]').value  = s.machine_type;
+  f.querySelector('[name="air_temp_k"]').value    = s.air_temp_k;
+  f.querySelector('[name="proc_temp_k"]').value   = s.proc_temp_k;
+  f.querySelector('[name="rot_speed_rpm"]').value = s.rot_speed_rpm;
+  f.querySelector('[name="torque_nm"]').value     = s.torque_nm;
+  f.querySelector('[name="tool_wear_min"]').value = s.tool_wear_min;
+  showToast('Scenario loaded', 'info');
+}
+</script>
+{% endblock %}

@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}Machine Monitoring{% endblock %}
+{% block page_title %}Machine Monitoring{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Machine Monitoring</h1>
+    <p>Sensor readings and health status for all machines in the dataset</p>
+  </div>
+</div>
+
+<!-- ── Filter Bar ─────────────────────────────────────────────────── -->
+<div class="filter-bar">
+  <div class="search-input-group">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input type="text" id="machineSearch" class="search-input" placeholder="Search by Machine ID, Product ID…" />
+  </div>
+  <select id="typeFilter" class="form-select" style="width:150px;">
+    <option value="">All Types</option>
+    <option value="L">L – Low</option>
+    <option value="M">M – Medium</option>
+    <option value="H">H – High</option>
+  </select>
+  <select id="statusFilter" class="form-select" style="width:160px;">
+    <option value="">All Status</option>
+    <option value="Healthy">Healthy</option>
+    <option value="Warning">Warning</option>
+    <option value="Failure">Failure</option>
+  </select>
+  <button class="btn btn-outline btn-sm" onclick="loadMachines(1)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M1 4v6h6M23 20v-6h-6"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>
+    Refresh
+  </button>
+  <button class="btn btn-outline btn-sm" onclick="exportMachineCSV()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    Export CSV
+  </button>
+</div>
+
+<!-- ── Stats Row ──────────────────────────────────────────────────── -->
+<div class="grid-4 mb-6" id="machineKpis">
+  <div class="stat-card accent-healthy">
+    <div class="stat-label">Healthy Machines</div>
+    <div class="stat-value text-healthy" id="mKpiHealthy">—</div>
+    <div class="progress-bar mt-4"><div class="progress-fill fill-healthy" id="mBarHealthy" style="width:0%"></div></div>
+  </div>
+  <div class="stat-card accent-warning">
+    <div class="stat-label">At Warning</div>
+    <div class="stat-value text-warning" id="mKpiWarning">—</div>
+    <div class="progress-bar mt-4"><div class="progress-fill fill-warning" id="mBarWarning" style="width:0%"></div></div>
+  </div>
+  <div class="stat-card accent-critical">
+    <div class="stat-label">In Failure State</div>
+    <div class="stat-value text-critical" id="mKpiFailure">—</div>
+    <div class="progress-bar mt-4"><div class="progress-fill fill-critical" id="mBarFailure" style="width:0%"></div></div>
+  </div>
+  <div class="stat-card accent-primary">
+    <div class="stat-label">Total Records</div>
+    <div class="stat-value text-primary" id="mKpiTotal">—</div>
+    <div class="stat-sub" id="mKpiPage">page 1</div>
+  </div>
+</div>
+
+<!-- ── Machine Table ──────────────────────────────────────────────── -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(59,130,246,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+      </div>
+      Machine Sensor Readings
+    </div>
+    <div id="tableLoading" class="flex-center gap-2" style="font-size:.8rem;color:var(--text-2);">
+      <div class="spinner"></div> Loading…
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Machine ID</th>
+          <th>Product ID</th>
+          <th>Type</th>
+          <th>Air Temp (K)</th>
+          <th>Proc Temp (K)</th>
+          <th>Speed (RPM)</th>
+          <th>Torque (Nm)</th>
+          <th>Tool Wear (min)</th>
+          <th>Failure Type</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="machineTableBody">
+        <tr><td colspan="10" class="text-center text-muted" style="padding:40px;">Loading machine data…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 0 0;flex-wrap:wrap;gap:10px;">
+    <div style="font-size:.8rem;color:var(--text-2);" id="pageInfo">—</div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-outline btn-sm" id="btnPrev" onclick="changePage(-1)" disabled>
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        Previous
+      </button>
+      <button class="btn btn-outline btn-sm" id="btnNext" onclick="changePage(1)">
+        Next
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Sensor Legend ───────────────────────────────────────────────── -->
+<div class="card mt-4">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(6,182,212,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      </div>
+      Sensor Normal Operating Ranges
+    </div>
+  </div>
+  <div class="grid-5" style="font-size:.8rem;">
+    <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:600;color:var(--cyan);margin-bottom:6px;">Air Temperature</div>
+      <div class="text-muted">Normal: 295–305 K</div>
+      <div style="color:var(--warning);font-size:.75rem;margin-top:3px;">Alert: &gt; 310 K</div>
+    </div>
+    <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:600;color:var(--cyan);margin-bottom:6px;">Process Temperature</div>
+      <div class="text-muted">Normal: 305–315 K</div>
+      <div style="color:var(--warning);font-size:.75rem;margin-top:3px;">Alert: &gt; 320 K</div>
+    </div>
+    <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:600;color:var(--cyan);margin-bottom:6px;">Rotational Speed</div>
+      <div class="text-muted">Normal: 1200–2000 RPM</div>
+      <div style="color:var(--warning);font-size:.75rem;margin-top:3px;">Alert: &lt;1000 or &gt;2500</div>
+    </div>
+    <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:600;color:var(--cyan);margin-bottom:6px;">Torque</div>
+      <div class="text-muted">Normal: 20–60 Nm</div>
+      <div style="color:var(--warning);font-size:.75rem;margin-top:3px;">Alert: &gt; 65 Nm</div>
+    </div>
+    <div style="background:var(--bg-base);padding:14px;border-radius:10px;border:1px solid var(--border-light);">
+      <div style="font-weight:600;color:var(--cyan);margin-bottom:6px;">Tool Wear</div>
+      <div class="text-muted">Normal: 0–200 min</div>
+      <div style="color:var(--critical);font-size:.75rem;margin-top:3px;">Alert: &gt; 200 min</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let _currentPage = 1;
+let _totalRecords = 0;
+const _limit = 50;
+let _allMachines = [];
+
+function statusBadge(s) {
+  if (s === 'Healthy') return '<span class="badge badge-healthy">Healthy</span>';
+  if (s === 'Warning') return '<span class="badge badge-warning">Warning</span>';
+  return '<span class="badge badge-critical">Failure</span>';
+}
+function typeBadge(t) {
+  const c = t === 'H' ? 'badge-cyan' : t === 'M' ? 'badge-info' : 'badge-muted';
+  const label = t === 'H' ? 'H – High' : t === 'M' ? 'M – Med' : 'L – Low';
+  return `<span class="badge ${c}">${label}</span>`;
+}
+function failureBadge(f) {
+  if (f === 'No Failure') return `<span style="font-size:.78rem;color:var(--text-3);">—</span>`;
+  return `<span class="badge badge-critical" style="font-size:.68rem;">${f}</span>`;
+}
+
+async function loadMachines(page = 1) {
+  _currentPage = page;
+  document.getElementById('tableLoading').style.display = 'flex';
+  document.getElementById('machineTableBody').innerHTML =
+    '<tr><td colspan="10" class="text-center text-muted" style="padding:32px;">Loading…</td></tr>';
+
+  const params = new URLSearchParams({ page, limit: _limit });
+  const type   = document.getElementById('typeFilter')?.value;
+  const status = document.getElementById('statusFilter')?.value;
+  if (type)   params.append('type',   type);
+  if (status) params.append('status', status);
+
+  const data = await apiFetch('/api/machines?' + params.toString());
+  document.getElementById('tableLoading').style.display = 'none';
+
+  if (!data || data.error) {
+    document.getElementById('machineTableBody').innerHTML =
+      '<tr><td colspan="10" class="text-center text-critical" style="padding:32px;">Failed to load data.</td></tr>';
+    return;
+  }
+
+  _totalRecords = data.total;
+  _allMachines  = data.records;
+
+  const records = data.records;
+  const healthy = records.filter(r => r.status === 'Healthy').length;
+  const warn    = records.filter(r => r.status === 'Warning').length;
+  const fail    = records.filter(r => r.status === 'Failure').length;
+  const total   = records.length;
+
+  document.getElementById('mKpiHealthy').textContent = healthy;
+  document.getElementById('mKpiWarning').textContent = warn;
+  document.getElementById('mKpiFailure').textContent = fail;
+  document.getElementById('mKpiTotal').textContent   = data.total.toLocaleString();
+  document.getElementById('mKpiPage').textContent    = `page ${page}`;
+  document.getElementById('mBarHealthy').style.width = (healthy / total * 100) + '%';
+  document.getElementById('mBarWarning').style.width = (warn    / total * 100) + '%';
+  document.getElementById('mBarFailure').style.width = (fail    / total * 100) + '%';
+
+  if (!records.length) {
+    document.getElementById('machineTableBody').innerHTML =
+      '<tr><td colspan="10" class="text-center text-muted" style="padding:32px;">No matching machines found.</td></tr>';
+    return;
+  }
+
+  document.getElementById('machineTableBody').innerHTML = records.map(r => `
+    <tr data-type="${r.machine_type}" data-status="${r.status}">
+      <td class="font-mono text-cyan" style="font-size:.8rem;">MN-${String(r.udi).padStart(5,'0')}</td>
+      <td class="font-mono text-muted" style="font-size:.78rem;">${r.product_id}</td>
+      <td>${typeBadge(r.machine_type)}</td>
+      <td class="${r.air_temp > 308 ? 'text-warning font-semibold' : 'text-muted'}">${r.air_temp}</td>
+      <td class="${r.proc_temp > 318 ? 'text-warning font-semibold' : 'text-muted'}">${r.proc_temp}</td>
+      <td class="${r.rot_speed > 2400 || r.rot_speed < 1100 ? 'text-warning font-semibold' : 'text-muted'}">${r.rot_speed.toLocaleString()}</td>
+      <td class="${r.torque > 65 ? 'text-warning font-semibold' : 'text-muted'}">${r.torque}</td>
+      <td class="${r.tool_wear > 200 ? 'text-critical font-semibold' : r.tool_wear > 150 ? 'text-warning' : 'text-muted'}">${r.tool_wear}</td>
+      <td>${failureBadge(r.failure_type)}</td>
+      <td>${statusBadge(r.status)}</td>
+    </tr>
+  `).join('');
+
+  const from = (page - 1) * _limit + 1;
+  const to   = Math.min(page * _limit, data.total);
+  document.getElementById('pageInfo').textContent = `Showing ${from}–${to} of ${data.total.toLocaleString()} records`;
+  document.getElementById('btnPrev').disabled = page <= 1;
+  document.getElementById('btnNext').disabled = to >= data.total;
+}
+
+function changePage(dir) { loadMachines(_currentPage + dir); }
+
+function exportMachineCSV() {
+  if (!_allMachines.length) { showToast('Load machine data first.', 'warning'); return; }
+  const cols = ['udi','product_id','machine_type','air_temp','proc_temp','rot_speed','torque','tool_wear','failure_type','status'];
+  const rows = [cols.join(','), ..._allMachines.map(r => cols.map(c => JSON.stringify(r[c] ?? '')).join(','))];
+  const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = `maintenova_machines_${Date.now()}.csv`;
+  a.click(); URL.revokeObjectURL(url);
+  showToast('CSV exported', 'success');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadMachines(1);
+  const typeEl   = document.getElementById('typeFilter');
+  const statusEl = document.getElementById('statusFilter');
+  const searchEl = document.getElementById('machineSearch');
+  if (typeEl)   typeEl.addEventListener('change', () => loadMachines(1));
+  if (statusEl) statusEl.addEventListener('change', () => loadMachines(1));
+  if (searchEl) {
+    searchEl.addEventListener('input', () => {
+      const q = searchEl.value.toLowerCase();
+      document.querySelectorAll('#machineTableBody tr').forEach(row => {
+        row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+});
+</script>
+{% endblock %}

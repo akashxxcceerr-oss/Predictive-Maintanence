@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Maintenance History{% endblock %}
+{% block page_title %}Maintenance History{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Maintenance History</h1>
+    <p>Prediction records stored in your browser session via <code>localStorage</code></p>
+  </div>
+</div>
+
+<!-- ── Actions Bar ────────────────────────────────────────────────── -->
+<div class="filter-bar">
+  <div class="search-input-group">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input type="text" id="historySearch" class="search-input" placeholder="Search by label, machine type…" />
+  </div>
+  <select id="riskFilter" class="form-select" style="width:170px;">
+    <option value="">All Risk Levels</option>
+    <option value="Normal">Normal</option>
+    <option value="Medium Risk">Medium Risk</option>
+    <option value="High Risk">High Risk</option>
+  </select>
+  <button class="btn btn-outline btn-sm" onclick="exportHistoryCSV()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    Export CSV
+  </button>
+  <button class="btn btn-outline btn-sm" onclick="clearHistory()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+    Clear History
+  </button>
+</div>
+
+<!-- ── Stats Row ──────────────────────────────────────────────────── -->
+<div class="grid-4 mb-6" id="historyKpis">
+  <div class="stat-card accent-primary">
+    <div class="stat-label">Total Predictions</div>
+    <div class="stat-value text-primary" id="hKpiTotal">—</div>
+    <div class="stat-sub">from current session</div>
+  </div>
+  <div class="stat-card accent-healthy">
+    <div class="stat-label">Normal</div>
+    <div class="stat-value text-healthy" id="hKpiNormal">—</div>
+    <div class="stat-sub">no failure</div>
+  </div>
+  <div class="stat-card accent-warning">
+    <div class="stat-label">Medium Risk</div>
+    <div class="stat-value text-warning" id="hKpiMedium">—</div>
+    <div class="stat-sub">requires attention</div>
+  </div>
+  <div class="stat-card accent-critical">
+    <div class="stat-label">High Risk</div>
+    <div class="stat-value text-critical" id="hKpiHigh">—</div>
+    <div class="stat-sub">immediate action</div>
+  </div>
+</div>
+
+<!-- ── History Table ──────────────────────────────────────────────── -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(59,130,246,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="10"/></svg>
+      </div>
+      Prediction Records
+    </div>
+    <div style="font-size:.75rem;color:var(--text-3);">Stored in browser localStorage</div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Pred. ID</th>
+          <th>Timestamp</th>
+          <th>Type</th>
+          <th>Failure Class</th>
+          <th>Risk Level</th>
+          <th>Sensor Data</th>
+          <th>Recommended Action</th>
+        </tr>
+      </thead>
+      <tbody id="historyTableBody">
+        <tr><td colspan="7" style="padding:0;">
+          <div class="empty-state">
+            <div class="empty-state-icon">
+              <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+            </div>
+            <div class="empty-state-title">Loading prediction history…</div>
+          </div>
+        </td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Info Box ───────────────────────────────────────────────────── -->
+<div class="card mt-4">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(6,182,212,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      </div>
+      About Maintenance History
+    </div>
+  </div>
+  <div style="font-size:.82rem;color:var(--text-2);display:flex;flex-direction:column;gap:8px;line-height:1.7;">
+    <p>Prediction history is stored locally in your browser using <code>localStorage</code>. History persists across page refreshes but is specific to this browser and device.</p>
+    <p>To generate predictions, go to the <a href="/predict-page" style="color:var(--primary);text-decoration:underline;">Failure Prediction</a> page and submit sensor readings. Each prediction is automatically added to this history.</p>
+    <p>Use the <strong>Export CSV</strong> button to download the full history. History is retained for up to 200 records — oldest records are removed automatically when the limit is reached.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function updateHistoryKpis() {
+  const hist = loadPredictionHistory();
+  document.getElementById('hKpiTotal').textContent  = hist.length;
+  document.getElementById('hKpiNormal').textContent = hist.filter(h => h.risk === 'Normal').length;
+  document.getElementById('hKpiMedium').textContent = hist.filter(h => h.risk === 'Medium Risk').length;
+  document.getElementById('hKpiHigh').textContent   = hist.filter(h => h.risk === 'High Risk').length;
+}
+
+function clearHistory() {
+  if (!confirm('Clear all prediction history? This cannot be undone.')) return;
+  localStorage.removeItem('mn_pred_history');
+  renderHistoryTable();
+  updateHistoryKpis();
+  showToast('History cleared', 'info');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  renderHistoryTable();
+  updateHistoryKpis();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,422 @@
+{% extends "base.html" %}
+{% block title %}Failure Analytics{% endblock %}
+{% block page_title %}Failure Analytics{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Failure Analytics</h1>
+    <p>Comprehensive analysis of failure patterns, feature importance, and model performance</p>
+  </div>
+</div>
+
+<!-- ── Metrics Summary Cards ──────────────────────────────────────── -->
+<div class="grid-4 mb-6">
+  {% set best = metrics.get('best_model', '') %}
+  {% set bm   = metrics.get(best, {}) %}
+  <div class="stat-card accent-cyan">
+    <div class="stat-label">Best Model</div>
+    <div class="stat-value text-cyan" style="font-size:1.1rem;letter-spacing:-.5px;">{{ best }}</div>
+    <div class="stat-sub">Gradient Boosting Classifier</div>
+  </div>
+  <div class="stat-card accent-healthy">
+    <div class="stat-label">Accuracy</div>
+    <div class="stat-value text-healthy">{{ "%.2f"|format(bm.get('accuracy', 0) * 100) }}%</div>
+    <div class="stat-sub">on test set</div>
+  </div>
+  <div class="stat-card accent-primary">
+    <div class="stat-label">F1-Weighted</div>
+    <div class="stat-value text-primary">{{ "%.4f"|format(bm.get('f1_weighted', 0)) }}</div>
+    <div class="stat-sub">weighted average</div>
+  </div>
+  <div class="stat-card accent-warning">
+    <div class="stat-label">Cross-Val Mean</div>
+    <div class="stat-value text-warning">{{ "%.4f"|format(bm.get('cv_mean', 0)) }}</div>
+    <div class="stat-sub">± {{ "%.4f"|format(bm.get('cv_std', 0)) }}</div>
+  </div>
+</div>
+
+{% if eval_report %}
+<div class="grid-4 mb-6">
+  <div class="stat-card accent-healthy">
+    <div class="stat-label">Tuned Accuracy</div>
+    <div class="stat-value text-healthy">{{ "%.2f"|format(eval_report.get('accuracy', 0) * 100) }}%</div>
+    <div class="stat-sub">after hyperparameter tuning</div>
+  </div>
+  <div class="stat-card accent-cyan">
+    <div class="stat-label">F1-Macro</div>
+    <div class="stat-value text-cyan">{{ "%.4f"|format(eval_report.get('f1_macro', 0)) }}</div>
+    <div class="stat-sub">macro average</div>
+  </div>
+  <div class="stat-card accent-primary">
+    <div class="stat-label">Macro ROC-AUC</div>
+    <div class="stat-value text-primary">{{ "%.4f"|format(eval_report.get('macro_roc_auc', 0)) }}</div>
+    <div class="stat-sub">one-vs-rest</div>
+  </div>
+  <div class="stat-card {% if eval_report.get('smote_used') %}accent-healthy{% else %}accent-primary{% endif %}">
+    <div class="stat-label">SMOTE Applied</div>
+    <div class="stat-value {% if eval_report.get('smote_used') %}text-healthy{% else %}text-muted{% endif %}" style="font-size:1.2rem;">
+      {% if eval_report.get('smote_used') %}Yes{% else %}No{% endif %}
+    </div>
+    <div class="stat-sub">class imbalance handling</div>
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Charts Row 1 ───────────────────────────────────────────────── -->
+<div class="grid-2 mb-6">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(239,68,68,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#EF4444" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        </div>
+        Failure Type Distribution
+      </div>
+      <span class="badge badge-muted">Dataset</span>
+    </div>
+    <div class="chart-container-lg">
+      <canvas id="chartFailureBar"></canvas>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(245,158,11,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#F59E0B" stroke-width="2"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
+        </div>
+        Feature Importance
+      </div>
+      <span class="badge badge-info">ML Model</span>
+    </div>
+    <div class="chart-container-lg">
+      <canvas id="chartFeatImportance"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ── Charts Row 2 ───────────────────────────────────────────────── -->
+<div class="grid-2 mb-6">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(59,130,246,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#3B82F6" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        </div>
+        Failure Rate by Machine Type
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="chartTypeFailure"></canvas>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(6,182,212,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        Sensor Correlation with Failure
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="chartCorrelations"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tool Wear & Speed Distribution ────────────────────────────── -->
+<div class="grid-2 mb-6">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(139,92,246,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#8B5CF6" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </div>
+        Tool Wear Distribution
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="chartToolWear"></canvas>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">
+        <div class="card-icon" style="background:rgba(34,197,94,.1);">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#22C55E" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+        </div>
+        Rotational Speed Distribution
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="chartSpeed"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ── Model Comparison Table ─────────────────────────────────────── -->
+<div class="card mb-6">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(245,158,11,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#F59E0B" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+      </div>
+      Model Performance Comparison
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>Accuracy</th>
+          <th>F1-Macro</th>
+          <th>F1-Weighted</th>
+          <th>CV Mean</th>
+          <th>CV Std</th>
+          <th>Rating</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for name, m in metrics.items() %}
+        {% if name != 'best_model' and m is mapping %}
+        <tr>
+          <td style="font-weight:600;">
+            {{ name }}
+            {% if name == metrics.get('best_model') %}
+            <span class="badge badge-cyan" style="margin-left:6px;">Best</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="{% if m.accuracy > 0.95 %}text-healthy{% elif m.accuracy > 0.8 %}text-warning{% else %}text-critical{% endif %} font-semibold">
+                {{ "%.4f"|format(m.accuracy) }}
+              </span>
+              <div class="progress-bar" style="width:72px;">
+                <div class="progress-fill {% if m.accuracy > 0.95 %}fill-healthy{% elif m.accuracy > 0.8 %}fill-warning{% else %}fill-critical{% endif %}"
+                  style="width:{{ (m.accuracy * 100)|round|int }}%"></div>
+              </div>
+            </div>
+          </td>
+          <td class="text-muted">{{ "%.4f"|format(m.f1_macro) }}</td>
+          <td class="text-muted">{{ "%.4f"|format(m.f1_weighted) }}</td>
+          <td class="text-muted">{{ "%.4f"|format(m.cv_mean) }}</td>
+          <td class="text-dim">± {{ "%.4f"|format(m.cv_std) }}</td>
+          <td>
+            {% if m.accuracy > 0.95 %}
+            <span class="badge badge-healthy">Excellent</span>
+            {% elif m.accuracy > 0.80 %}
+            <span class="badge badge-warning">Good</span>
+            {% else %}
+            <span class="badge badge-critical">Poor</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Analysis Images ────────────────────────────────────────────── -->
+<div class="card mb-6">
+  <div class="card-header">
+    <div class="card-title">
+      <div class="card-icon" style="background:rgba(6,182,212,.1);">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#06B6D4" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      </div>
+      Pre-Generated Analysis Charts
+    </div>
+    <span class="badge badge-muted">outputs/ directory</span>
+  </div>
+  <div class="grid-3" style="gap:16px;">
+    {% set charts = [
+      ('confusion_matrices.png',   'Confusion Matrices'),
+      ('roc_curves.png',           'ROC Curves'),
+      ('per_class_metrics.png',    'Per-Class Precision / Recall / F1'),
+      ('feature_importances.png',  'Feature Importances'),
+      ('failure_distribution.png', 'Failure Distribution'),
+      ('model_comparison.png',     'Model Comparison'),
+    ] %}
+    {% for fname, title in charts %}
+    <div style="background:var(--bg-base);border-radius:10px;overflow:hidden;border:1px solid var(--border);">
+      <div style="padding:10px 14px;font-size:.78rem;font-weight:600;border-bottom:1px solid var(--border-light);color:var(--text-2);">{{ title }}</div>
+      <img src="/outputs/{{ fname }}" alt="{{ title }}"
+        onerror="this.closest('div').style.display='none'"
+        style="width:100%;display:block;" />
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.__initPageCharts = async function() {
+  const data = await apiFetch('/api/analytics');
+  if (!data) return;
+
+  const COLORS = ['#15803D','#B45309','#6D28D9','#B91C1C','#1D4ED8','#0F766E'];
+  const gridColor = '#E2E8F0';
+  const tickColor = '#64748B';
+  const tickColor2 = '#475569';
+
+  // 1. Failure Distribution Bar
+  const fd = data.failure_dist || {};
+  const fdKeys = Object.keys(fd);
+  const fdVals = Object.values(fd);
+  new Chart(document.getElementById('chartFailureBar'), {
+    type: 'bar',
+    data: {
+      labels: fdKeys,
+      datasets: [{
+        label: 'Count',
+        data: fdVals,
+        backgroundColor: fdKeys.map((_,i) => COLORS[i % COLORS.length] + 'CC'),
+        borderRadius: 6,
+        borderSkipped: false,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: gridColor }, ticks: { color: tickColor } },
+        y: { grid: { display: false }, ticks: { color: tickColor2, font: { size: 11 } } }
+      }
+    }
+  });
+
+  // 2. Feature Importance
+  const fi = data.feat_importance || {};
+  const fiKeys = Object.keys(fi);
+  const fiVals = Object.values(fi);
+  if (fiKeys.length) {
+    const sorted = fiKeys.map((k,i) => [k, fiVals[i]]).sort((a,b) => b[1]-a[1]);
+    new Chart(document.getElementById('chartFeatImportance'), {
+      type: 'bar',
+      data: {
+        labels: sorted.map(x => x[0].replace(/_/g,' ')),
+        datasets: [{
+          label: 'Importance',
+          data: sorted.map(x => x[1]),
+          backgroundColor: sorted.map((_,i) => COLORS[i % COLORS.length] + 'CC'),
+          borderRadius: 6, borderSkipped: false,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: gridColor }, ticks: { color: tickColor } },
+          y: { grid: { display: false }, ticks: { color: tickColor2 } }
+        }
+      }
+    });
+  } else {
+    document.getElementById('chartFeatImportance').closest('.card').querySelector('.chart-container-lg').innerHTML =
+      '<div class="flex-center" style="height:100%;color:var(--text-3);font-size:.85rem;">Feature importance not available for this model type.</div>';
+  }
+
+  // 3. Type Failure Rate
+  const tf = data.type_failure || {};
+  new Chart(document.getElementById('chartTypeFailure'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(tf).map(k => k + ' Grade'),
+      datasets: [{
+        label: 'Failure Rate (%)',
+        data: Object.values(tf),
+        backgroundColor: ['#3B82F6CC','#06B6D4CC','#8B5CF6CC'],
+        borderRadius: 7,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { grid: { color: gridColor }, ticks: { color: tickColor, callback: v => v + '%' } },
+        x: { grid: { display: false }, ticks: { color: tickColor2 } }
+      }
+    }
+  });
+
+  // 4. Correlations
+  const cr = data.correlations || {};
+  const crKeys = Object.keys(cr).map(k => k.replace(/_/g,' '));
+  const crVals = Object.values(cr);
+  new Chart(document.getElementById('chartCorrelations'), {
+    type: 'bar',
+    data: {
+      labels: crKeys,
+      datasets: [{
+        label: 'Correlation with Failure',
+        data: crVals,
+        backgroundColor: crVals.map(v => v >= 0 ? '#3B82F6CC' : '#EF4444CC'),
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { grid: { color: gridColor }, ticks: { color: tickColor }, min: -0.5, max: 0.5 },
+        x: { grid: { display: false }, ticks: { color: tickColor2, font: { size: 10 } } }
+      }
+    }
+  });
+
+  // 5. Tool Wear Distribution
+  const tw = data.tw_dist || {};
+  new Chart(document.getElementById('chartToolWear'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(tw),
+      datasets: [{
+        label: 'Machines',
+        data: Object.values(tw),
+        backgroundColor: ['#22C55ECC','#22C55ECC','#F59E0BCC','#F59E0BCC','#EF4444CC','#EF4444CC'],
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { grid: { color: gridColor }, ticks: { color: tickColor } },
+        x: { grid: { display: false }, ticks: { color: tickColor2 } }
+      }
+    }
+  });
+
+  // 6. Speed Distribution
+  const spd = data.spd_dist || {};
+  new Chart(document.getElementById('chartSpeed'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(spd),
+      datasets: [{
+        label: 'Machines',
+        data: Object.values(spd),
+        backgroundColor: '#06B6D4CC',
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { grid: { color: gridColor }, ticks: { color: tickColor } },
+        x: { grid: { display: false }, ticks: { color: tickColor2, font: { size: 10 } } }
+      }
+    }
+  });
+};
+</script>
+{% endblock %}

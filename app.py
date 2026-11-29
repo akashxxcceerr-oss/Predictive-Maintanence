@@ -1,17 +1,26 @@
 """
-app.py
+app.py  –  Maintenova Flask Application
+────────────────────────────────────────
+Predictive Maintenance of Industrial Machinery
+
+Routes
 ──────
-Flask web application for real-time Predictive Maintenance inference.
+  GET  /                  – Main Dashboard
+  GET  /machines          – Machine Monitoring
+  GET  /predict-page      – Failure Prediction UI
+  GET  /analytics         – Failure Analytics
+  GET  /history           – Maintenance History
+  GET  /ibm-cloud         – IBM Cloud Integration Status
 
-Provides:
-  GET  /            – Dashboard UI showing model metrics
-  POST /predict     – JSON API: accept sensor readings, return failure prediction
-  GET  /health      – Health check endpoint
-
-Run locally:
-  python app.py
-
-Access at: http://localhost:5000
+API
+───
+  POST /predict           – ML prediction (JSON)
+  GET  /health            – Health check
+  GET  /metrics           – Model metrics JSON
+  GET  /api/dashboard     – Dashboard statistics
+  GET  /api/machines      – Machine data from dataset
+  GET  /api/analytics     – Analytics data (charts)
+  GET  /api/ibm-status    – IBM Cloud service status
 """
 
 import os
@@ -21,7 +30,8 @@ import logging
 import numpy as np
 import pandas as pd
 import joblib
-from flask import Flask, request, jsonify, render_template_string
+from datetime import datetime
+from flask import Flask, request, jsonify, render_template, send_from_directory
 from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
@@ -29,22 +39,29 @@ from feature_engineering import engineer_features, FEATURE_COLS_ENGINEERED
 
 load_dotenv()
 
-logging.basicConfig(level=logging.INFO,
-                    format="%(asctime)s  %(levelname)s  %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)s  %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(os.getenv("LOG_FILE", "outputs/flask.log"), mode="a"),
+    ],
+)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-# ── Load model & scaler once at startup ───────────────────────────────────────
-MODEL_DIR = os.getenv("MODEL_DIR", "models/")
+# ── Directories ───────────────────────────────────────────────────────────────
+MODEL_DIR  = os.getenv("MODEL_DIR",  "models/")
+OUTPUT_DIR = os.getenv("OUTPUT_DIR", "outputs/")
+DATA_PATH  = os.getenv("DATA_PATH",  "data/predictive_maintenance.csv")
 
+# ── Load model & scaler ────────────────────────────────────────────────────────
 def _load_artifacts():
     model_path  = os.path.join(MODEL_DIR, "best_model.joblib")
     scaler_path = os.path.join(MODEL_DIR, "scaler.joblib")
     if not os.path.exists(model_path):
-        raise FileNotFoundError(
-            f"Model not found at {model_path}. Run: python main.py --pipeline train"
-        )
+        raise FileNotFoundError(f"Model not found at {model_path}.")
     clf    = joblib.load(model_path)
     scaler = joblib.load(scaler_path)
     logger.info("Model and scaler loaded from %s", MODEL_DIR)
@@ -67,248 +84,192 @@ LABEL_MAP = {
     5: "Random Failures",
 }
 
-# ── Load metrics summary if available ─────────────────────────────────────────
+FAILURE_CODES = {
+    0: "—",
+    1: "HDF",
+    2: "OSF",
+    3: "PWF",
+    4: "TWF",
+    5: "RNF",
+}
+
+# ── Load metrics ───────────────────────────────────────────────────────────────
 def _load_metrics():
-    path = os.path.join(os.getenv("OUTPUT_DIR", "outputs/"), "metrics_summary.json")
+    path = os.path.join(OUTPUT_DIR, "metrics_summary.json")
     if os.path.exists(path):
         with open(path) as f:
             return json.load(f)
     return {}
 
-METRICS = _load_metrics()
+def _load_eval_report():
+    path = os.path.join(OUTPUT_DIR, "evaluation_report.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    return {}
 
-# ─────────────────────────────────────────────────────────────────────────────
-# HTML template (single-file, no external assets)
-# ─────────────────────────────────────────────────────────────────────────────
-DASHBOARD_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Predictive Maintenance Dashboard</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "Segoe UI", sans-serif; background: #f0f4f8; color: #1f2328; }
-  header { background: #0f3460; color: #fff; padding: 18px 32px; display: flex; align-items: center; gap: 16px; }
-  header h1 { font-size: 1.35rem; font-weight: 600; }
-  header span { font-size: 0.85rem; opacity: 0.75; }
-  .container { max-width: 1100px; margin: 32px auto; padding: 0 20px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-  .card { background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-  .card h2 { font-size: 1.05rem; font-weight: 600; margin-bottom: 16px; color: #0f3460; border-bottom: 2px solid #e5e7eb; padding-bottom: 8px; }
-  label { display: block; font-size: 0.82rem; font-weight: 600; color: #57606a; margin-bottom: 4px; margin-top: 12px; }
-  input, select { width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.9rem; }
-  input:focus, select:focus { outline: 2px solid #3b82d4; border-color: transparent; }
-  .btn { margin-top: 20px; width: 100%; padding: 11px; background: #0f3460; color: #fff;
-         border: none; border-radius: 7px; font-size: 1rem; font-weight: 600; cursor: pointer; }
-  .btn:hover { background: #1a4a8a; }
-  .btn:disabled { background: #9ca3af; cursor: not-allowed; }
-  #result { margin-top: 20px; padding: 16px; border-radius: 8px; display: none; }
-  .result-ok  { background: #d1fae5; border-left: 4px solid #10b981; }
-  .result-warn{ background: #fef3c7; border-left: 4px solid #f59e0b; }
-  .result-fail{ background: #fee2e2; border-left: 4px solid #ef4444; }
-  .result-label { font-size: 1.2rem; font-weight: 700; }
-  .prob-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.82rem; }
-  .prob-bar-wrap { flex: 1; background: #e5e7eb; border-radius: 4px; height: 10px; }
-  .prob-bar { height: 10px; border-radius: 4px; background: #3b82d4; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  th { background: #f7f8fa; padding: 8px 12px; text-align: left; border-bottom: 2px solid #e5e7eb; }
-  td { padding: 8px 12px; border-bottom: 1px solid #f0f0f0; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.78rem; font-weight: 600; }
-  .badge-green { background: #d1fae5; color: #065f46; }
-  .badge-blue  { background: #dbeafe; color: #1e40af; }
-  .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-  .dot-green { background: #10b981; }
-  .dot-red   { background: #ef4444; }
-  @media(max-width:720px){ .grid2{grid-template-columns:1fr;} }
-</style>
-</head>
-<body>
-<header>
-  <div>
-    <h1>Predictive Maintenance Dashboard</h1>
-    <span>Problem Statement No. 39 &nbsp;|&nbsp; IBM Cloud Lite Edition</span>
-  </div>
-</header>
+METRICS     = _load_metrics()
+EVAL_REPORT = _load_eval_report()
 
-<div class="container">
+# ── Load dataset (cached) ─────────────────────────────────────────────────────
+_df_cache = None
 
-  <!-- Status bar -->
-  <div class="card" style="margin-bottom:24px; padding:14px 24px; display:flex; gap:32px; align-items:center;">
-    <div>
-      <span class="status-dot {{ 'dot-green' if model_ready else 'dot-red' }}"></span>
-      <strong>Model:</strong> {{ 'Ready' if model_ready else 'Not Loaded' }}
-    </div>
-    <div><strong>Best Model:</strong> {{ best_model }}</div>
-    <div><strong>Accuracy:</strong> {{ accuracy }}</div>
-    <div><strong>F1-Weighted:</strong> {{ f1_weighted }}</div>
-  </div>
+def _load_dataset():
+    global _df_cache
+    if _df_cache is not None:
+        return _df_cache
+    if not os.path.exists(DATA_PATH):
+        return None
+    try:
+        df = pd.read_csv(DATA_PATH)
+        rename = {
+            "Air temperature [K]":     "air_temp_k",
+            "Process temperature [K]": "proc_temp_k",
+            "Rotational speed [rpm]":  "rot_speed_rpm",
+            "Torque [Nm]":             "torque_nm",
+            "Tool wear [min]":         "tool_wear_min",
+            "Type":                    "machine_type",
+            "Failure Type":            "failure_type",
+        }
+        df.rename(columns=rename, inplace=True)
+        _df_cache = df
+        return df
+    except Exception as e:
+        logger.error("Dataset load error: %s", e)
+        return None
 
-  <div class="grid2">
+# ── IBM Cloud credential check ────────────────────────────────────────────────
+def _ibm_status():
+    wml_key      = bool(os.getenv("IBM_WML_API_KEY",       "").strip())
+    wml_url      = bool(os.getenv("IBM_WML_URL",           "").strip())
+    wml_space    = bool(os.getenv("IBM_WML_SPACE_ID",      "").strip())
+    wml_model    = bool(os.getenv("IBM_WML_MODEL_UID",     "").strip())
+    wml_deploy   = bool(os.getenv("IBM_WML_DEPLOYMENT_UID","").strip())
+    cos_key      = bool(os.getenv("IBM_COS_API_KEY",       "").strip())
+    cos_crn      = bool(os.getenv("IBM_COS_INSTANCE_CRN",  "").strip())
+    cos_endpoint = bool(os.getenv("IBM_COS_ENDPOINT",      "").strip())
+    cos_bucket   = bool(os.getenv("IBM_COS_BUCKET_NAME",   "").strip())
 
-    <!-- Prediction form -->
-    <div class="card">
-      <h2>Real-Time Failure Prediction</h2>
-      <form id="predict-form">
-        <label>Machine Type</label>
-        <select name="machine_type" required>
-          <option value="L">L – Low quality</option>
-          <option value="M" selected>M – Medium quality</option>
-          <option value="H">H – High quality</option>
-        </select>
+    wml_configured = wml_key and wml_url and wml_space
+    cos_configured = cos_key and cos_crn
 
-        <label>Air Temperature (K)</label>
-        <input type="number" step="0.1" name="air_temp_k" value="298.5" required>
-
-        <label>Process Temperature (K)</label>
-        <input type="number" step="0.1" name="proc_temp_k" value="308.7" required>
-
-        <label>Rotational Speed (rpm)</label>
-        <input type="number" step="1" name="rot_speed_rpm" value="1551" required>
-
-        <label>Torque (Nm)</label>
-        <input type="number" step="0.1" name="torque_nm" value="42.8" required>
-
-        <label>Tool Wear (min)</label>
-        <input type="number" step="1" name="tool_wear_min" value="0" required>
-
-        <button class="btn" type="submit" id="predict-btn">Predict Failure Type</button>
-      </form>
-
-      <div id="result"></div>
-    </div>
-
-    <!-- Model metrics -->
-    <div class="card">
-      <h2>Model Performance</h2>
-      <table>
-        <thead><tr><th>Model</th><th>Accuracy</th><th>F1 Weighted</th><th>CV Mean</th></tr></thead>
-        <tbody>
-          {% for name, m in metrics.items() %}
-          {% if name != 'best_model' %}
-          <tr>
-            <td>
-              {{ name }}
-              {% if name == best_model %}<span class="badge badge-green">Best</span>{% endif %}
-            </td>
-            <td>{{ "%.4f"|format(m.accuracy) }}</td>
-            <td>{{ "%.4f"|format(m.f1_weighted) }}</td>
-            <td>{{ "%.4f"|format(m.cv_mean) }}</td>
-          </tr>
-          {% endif %}
-          {% endfor %}
-        </tbody>
-      </table>
-
-      <h2 style="margin-top:24px;">Failure Type Reference</h2>
-      <table>
-        <thead><tr><th>Code</th><th>Label</th><th>Type</th></tr></thead>
-        <tbody>
-          <tr><td>0</td><td>No Failure</td><td><span class="badge badge-green">Normal</span></td></tr>
-          <tr><td>1</td><td>Heat Dissipation Failure</td><td><span class="badge badge-blue">Thermal</span></td></tr>
-          <tr><td>2</td><td>Overstrain Failure</td><td><span class="badge badge-blue">Mechanical</span></td></tr>
-          <tr><td>3</td><td>Power Failure</td><td><span class="badge badge-blue">Electrical</span></td></tr>
-          <tr><td>4</td><td>Tool Wear Failure</td><td><span class="badge badge-blue">Wear</span></td></tr>
-        </tbody>
-      </table>
-    </div>
-
-  </div>
-</div>
-
-<script>
-const LABEL_COLORS = {
-  'No Failure': 'result-ok',
-  'Heat Dissipation Failure': 'result-warn',
-  'Overstrain Failure': 'result-warn',
-  'Power Failure': 'result-fail',
-  'Tool Wear Failure': 'result-warn',
-  'Random Failures': 'result-warn',
-};
-
-document.getElementById('predict-form').addEventListener('submit', async function(e) {
-  e.preventDefault();
-  const btn = document.getElementById('predict-btn');
-  btn.disabled = true;
-  btn.textContent = 'Predicting...';
-
-  const data = Object.fromEntries(new FormData(this).entries());
-  ['air_temp_k','proc_temp_k','rot_speed_rpm','torque_nm','tool_wear_min'].forEach(k => {
-    data[k] = parseFloat(data[k]);
-  });
-
-  try {
-    const resp = await fetch('/predict', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(data)
-    });
-    const result = await resp.json();
-
-    if (result.error) {
-      showResult('result-fail', 'Error', result.error, {});
-    } else {
-      const cls = LABEL_COLORS[result.label] || 'result-warn';
-      showResult(cls, result.label, `Class ID: ${result.class_id}`, result.probabilities || {});
+    return {
+        "wml": {
+            "configured":    wml_configured,
+            "api_key_set":   wml_key,
+            "url_set":       wml_url,
+            "space_set":     wml_space,
+            "model_stored":  wml_model,
+            "deployed":      wml_deploy,
+            "url":           os.getenv("IBM_WML_URL", ""),
+            "model_uid":     os.getenv("IBM_WML_MODEL_UID",     "")[:8] + "…" if wml_model else "",
+            "deployment_uid":os.getenv("IBM_WML_DEPLOYMENT_UID","")[:8] + "…" if wml_deploy else "",
+        },
+        "cos": {
+            "configured":   cos_configured,
+            "api_key_set":  cos_key,
+            "crn_set":      cos_crn,
+            "endpoint_set": cos_endpoint,
+            "bucket":       os.getenv("IBM_COS_BUCKET_NAME", "predictive-maintenance-bucket"),
+            "endpoint":     os.getenv("IBM_COS_ENDPOINT",    ""),
+        },
+        "sdk": {
+            "wml_available": _check_pkg("ibm_watson_machine_learning"),
+            "cos_available": _check_pkg("ibm_boto3"),
+        },
     }
-  } catch (err) {
-    showResult('result-fail', 'Request failed', err.message, {});
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Predict Failure Type';
-  }
-});
 
-function showResult(cls, label, subtitle, probs) {
-  const div = document.getElementById('result');
-  div.className = cls;
-  div.style.display = 'block';
+def _check_pkg(name):
+    try:
+        __import__(name)
+        return True
+    except ImportError:
+        return False
 
-  let probHtml = '';
-  const entries = Object.entries(probs).sort((a,b) => b[1]-a[1]);
-  entries.forEach(([lbl, p]) => {
-    const pct = (p * 100).toFixed(1);
-    probHtml += `<div class="prob-row">
-      <span style="width:190px;flex-shrink:0">${lbl}</span>
-      <div class="prob-bar-wrap"><div class="prob-bar" style="width:${pct}%"></div></div>
-      <span style="width:42px;text-align:right">${pct}%</span>
-    </div>`;
-  });
+def _ibm_configured():
+    """Quick check: are IBM credentials present?"""
+    wml_ok = bool(os.getenv("IBM_WML_API_KEY","").strip() and
+                  os.getenv("IBM_WML_URL","").strip() and
+                  os.getenv("IBM_WML_SPACE_ID","").strip())
+    cos_ok = bool(os.getenv("IBM_COS_API_KEY","").strip() and
+                  os.getenv("IBM_COS_INSTANCE_CRN","").strip())
+    return wml_ok or cos_ok
 
-  div.innerHTML = `
-    <div class="result-label">${label}</div>
-    <div style="font-size:.82rem;color:#57606a;margin-bottom:10px">${subtitle}</div>
-    ${probHtml}
-  `;
-}
-</script>
-</body>
-</html>"""
-
+@app.context_processor
+def inject_globals():
+    """Make model_ready and ibm_any_configured available in every template."""
+    return {
+        "model_ready":        MODEL_READY,
+        "ibm_any_configured": _ibm_configured(),
+    }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Routes
+# Page Routes
 # ─────────────────────────────────────────────────────────────────────────────
+
 @app.route("/")
 def dashboard():
     best_model = METRICS.get("best_model", "—")
     best_m     = METRICS.get(best_model, {})
-    return render_template_string(
-        DASHBOARD_HTML,
-        model_ready  = MODEL_READY,
-        best_model   = best_model,
-        accuracy     = f"{best_m.get('accuracy', 0):.4f}",
-        f1_weighted  = f"{best_m.get('f1_weighted', 0):.4f}",
-        metrics      = METRICS,
+    return render_template(
+        "dashboard.html",
+        model_ready = MODEL_READY,
+        best_model  = best_model,
+        accuracy    = best_m.get("accuracy", 0),
+        f1_weighted = best_m.get("f1_weighted", 0),
+        metrics     = METRICS,
+        eval_report = EVAL_REPORT,
     )
 
+
+@app.route("/machines")
+def machines():
+    return render_template("machines.html", model_ready=MODEL_READY)
+
+
+@app.route("/predict-page")
+def predict_page():
+    best_model = METRICS.get("best_model", "—")
+    best_m     = METRICS.get(best_model, {})
+    return render_template(
+        "predict.html",
+        model_ready = MODEL_READY,
+        best_model  = best_model,
+        accuracy    = best_m.get("accuracy", 0),
+    )
+
+
+@app.route("/analytics")
+def analytics():
+    return render_template(
+        "analytics.html",
+        model_ready = MODEL_READY,
+        metrics     = METRICS,
+        eval_report = EVAL_REPORT,
+    )
+
+
+@app.route("/history")
+def history():
+    return render_template("history.html", model_ready=MODEL_READY)
+
+
+@app.route("/ibm-cloud")
+def ibm_cloud():
+    status = _ibm_status()
+    return render_template("ibm_cloud.html", model_ready=MODEL_READY, ibm=status)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Prediction API
+# ─────────────────────────────────────────────────────────────────────────────
 
 @app.route("/predict", methods=["POST"])
 def predict():
     """
     JSON body (all fields required):
       {
-        "machine_type":   "M",      // L | M | H
+        "machine_type":   "M",
         "air_temp_k":     298.5,
         "proc_temp_k":    308.7,
         "rot_speed_rpm":  1551,
@@ -330,8 +291,21 @@ def predict():
         return jsonify({"error": f"Missing fields: {missing}"}), 400
 
     try:
+        # Validate ranges
+        vf = {
+            "air_temp_k":    (200, 400),
+            "proc_temp_k":   (200, 400),
+            "rot_speed_rpm": (0,   6000),
+            "torque_nm":     (0,   300),
+            "tool_wear_min": (0,   500),
+        }
+        for field, (lo, hi) in vf.items():
+            v = float(body[field])
+            if not (lo <= v <= hi):
+                return jsonify({"error": f"{field} out of valid range [{lo}, {hi}]"}), 400
+
         row = pd.DataFrame([{
-            "machine_type":  body["machine_type"].upper(),
+            "machine_type":  str(body["machine_type"]).upper(),
             "air_temp_k":    float(body["air_temp_k"]),
             "proc_temp_k":   float(body["proc_temp_k"]),
             "rot_speed_rpm": float(body["rot_speed_rpm"]),
@@ -339,20 +313,22 @@ def predict():
             "tool_wear_min": float(body["tool_wear_min"]),
         }])
 
-        # Encode machine type
         row["machine_type_encoded"] = row["machine_type"].map(
             {"L": 0, "M": 1, "H": 2}
         ).fillna(1)
 
-        # Derive features
-        row = engineer_features(row)
-        X   = row[FEATURE_COLS_ENGINEERED].values
+        row  = engineer_features(row)
+        X    = row[FEATURE_COLS_ENGINEERED].values
         X_sc = SCALER.transform(X)
 
-        pred   = int(CLF.predict(X_sc)[0])
-        label  = LABEL_MAP.get(pred, "Unknown")
+        pred  = int(CLF.predict(X_sc)[0])
+        label = LABEL_MAP.get(pred, "Unknown")
 
-        response = {"class_id": pred, "label": label}
+        response = {
+            "class_id": pred,
+            "label":    label,
+            "code":     FAILURE_CODES.get(pred, "—"),
+        }
 
         if hasattr(CLF, "predict_proba"):
             proba = CLF.predict_proba(X_sc)[0]
@@ -360,8 +336,9 @@ def predict():
                 LABEL_MAP.get(i, str(i)): round(float(p), 4)
                 for i, p in enumerate(proba)
             }
+            response["confidence"] = round(float(max(proba)), 4)
 
-        logger.info("Prediction: %s (%d)  |  input=%s", label, pred, body)
+        logger.info("Prediction: %s (class=%d)", label, pred)
         return jsonify(response)
 
     except Exception as exc:
@@ -369,12 +346,17 @@ def predict():
         return jsonify({"error": str(exc)}), 500
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Data APIs
+# ─────────────────────────────────────────────────────────────────────────────
+
 @app.route("/health")
 def health():
     return jsonify({
         "status":      "ok" if MODEL_READY else "degraded",
         "model_ready": MODEL_READY,
         "best_model":  METRICS.get("best_model", "unknown"),
+        "timestamp":   datetime.utcnow().isoformat() + "Z",
     })
 
 
@@ -383,9 +365,198 @@ def metrics_endpoint():
     return jsonify(METRICS)
 
 
+@app.route("/api/dashboard")
+def api_dashboard():
+    """Return aggregated stats for the dashboard overview cards."""
+    df = _load_dataset()
+    if df is None:
+        return jsonify({"error": "Dataset not available"}), 503
+
+    total_machines = len(df)
+    failure_mask   = df.get("Target", pd.Series(dtype=int)) != 0
+
+    if "Target" in df.columns:
+        total_failures   = int(failure_mask.sum())
+        normal_ops       = total_machines - total_failures
+        failure_rate     = round(total_failures / total_machines * 100, 2) if total_machines else 0
+    else:
+        total_failures = 0
+        normal_ops     = total_machines
+        failure_rate   = 0.0
+
+    # Failure type distribution
+    failure_dist = {}
+    if "failure_type" in df.columns:
+        failure_dist = df["failure_type"].value_counts().to_dict()
+
+    # Machine type distribution
+    type_dist = {}
+    if "machine_type" in df.columns:
+        type_dist = df["machine_type"].value_counts().to_dict()
+
+    # Temperature averages
+    stats = {}
+    for col in ["air_temp_k", "proc_temp_k", "rot_speed_rpm", "torque_nm", "tool_wear_min"]:
+        if col in df.columns:
+            stats[col] = {
+                "mean": round(float(df[col].mean()), 2),
+                "min":  round(float(df[col].min()),  2),
+                "max":  round(float(df[col].max()),  2),
+                "std":  round(float(df[col].std()),  2),
+            }
+
+    return jsonify({
+        "total_machines":  total_machines,
+        "normal_ops":      normal_ops,
+        "total_failures":  total_failures,
+        "failure_rate":    failure_rate,
+        "machines_at_risk": int(df[failure_mask].shape[0]) if "Target" in df.columns else 0,
+        "failure_dist":    failure_dist,
+        "type_dist":       type_dist,
+        "sensor_stats":    stats,
+        "model_ready":     MODEL_READY,
+        "best_model":      METRICS.get("best_model", "—"),
+        "best_accuracy":   METRICS.get(METRICS.get("best_model",""), {}).get("accuracy", 0),
+    })
+
+
+@app.route("/api/machines")
+def api_machines():
+    """Return machine records for the monitoring table."""
+    df = _load_dataset()
+    if df is None:
+        return jsonify({"error": "Dataset not available"}), 503
+
+    page        = int(request.args.get("page",   1))
+    limit       = int(request.args.get("limit",  50))
+    mtype       = request.args.get("type",    "")
+    fail        = request.args.get("failure", "")
+    status_filt = request.args.get("status",  "")
+
+    sub = df.copy()
+    if mtype and "machine_type" in sub.columns:
+        sub = sub[sub["machine_type"].str.upper() == mtype.upper()]
+    if fail and "failure_type" in sub.columns:
+        sub = sub[sub["failure_type"] == fail]
+    # Status filter: Healthy / Warning / Failure
+    if status_filt and "Target" in sub.columns:
+        tw_col = "tool_wear_min" if "tool_wear_min" in sub.columns else None
+        if status_filt == "Failure":
+            sub = sub[sub["Target"] != 0]
+        elif status_filt == "Healthy" and tw_col:
+            sub = sub[(sub["Target"] == 0) & (sub[tw_col] <= 200)]
+        elif status_filt == "Warning" and tw_col:
+            sub = sub[(sub["Target"] == 0) & (sub[tw_col] > 200)]
+
+    total = len(sub)
+    start = (page - 1) * limit
+    end   = start + limit
+    page_df = sub.iloc[start:end]
+
+    def health_status(row):
+        if "Target" in row and row["Target"] != 0:
+            return "Failure"
+        tw = row.get("tool_wear_min", 0)
+        if tw > 200:
+            return "Warning"
+        return "Healthy"
+
+    records = []
+    for _, row in page_df.iterrows():
+        records.append({
+            "udi":         int(row.get("UDI", 0)),
+            "product_id":  str(row.get("Product ID", "—")),
+            "machine_type":str(row.get("machine_type", "—")),
+            "air_temp":    round(float(row.get("air_temp_k", 0)), 1),
+            "proc_temp":   round(float(row.get("proc_temp_k", 0)), 1),
+            "rot_speed":   int(row.get("rot_speed_rpm", 0)),
+            "torque":      round(float(row.get("torque_nm", 0)), 1),
+            "tool_wear":   int(row.get("tool_wear_min", 0)),
+            "failure_type":str(row.get("failure_type", "No Failure")),
+            "status":      health_status(row),
+        })
+
+    return jsonify({"records": records, "total": total, "page": page, "limit": limit})
+
+
+@app.route("/api/analytics")
+def api_analytics():
+    """Return aggregated data for analytics charts."""
+    df = _load_dataset()
+    if df is None:
+        return jsonify({"error": "Dataset not available"}), 503
+
+    # Failure distribution
+    failure_dist = {}
+    if "failure_type" in df.columns:
+        failure_dist = df["failure_type"].value_counts().to_dict()
+
+    # Machine type failure rate
+    type_failure = {}
+    if "machine_type" in df.columns and "Target" in df.columns:
+        for t in df["machine_type"].unique():
+            sub = df[df["machine_type"] == t]
+            rate = round(sub["Target"].mean() * 100, 2)
+            type_failure[t] = rate
+
+    # Tool wear buckets  (7 edges → 6 labels)
+    tw_bins   = [0, 50, 100, 150, 200, 250, 10000]
+    tw_labels = ["0-50", "50-100", "100-150", "150-200", "200-250", "250+"]
+    tw_dist   = {}
+    if "tool_wear_min" in df.columns:
+        cuts = pd.cut(df["tool_wear_min"], bins=tw_bins, labels=tw_labels, right=False)
+        tw_dist = cuts.value_counts().reindex(tw_labels).fillna(0).astype(int).to_dict()
+
+    # Speed distribution  (8 edges → 7 labels)
+    spd_bins   = [0, 1000, 1200, 1400, 1600, 1800, 2000, 10000]
+    spd_labels = ["<1000","1000-1200","1200-1400","1400-1600","1600-1800","1800-2000",">2000"]
+    spd_dist   = {}
+    if "rot_speed_rpm" in df.columns:
+        cuts = pd.cut(df["rot_speed_rpm"], bins=spd_bins, labels=spd_labels, right=False)
+        spd_dist = cuts.value_counts().reindex(spd_labels).fillna(0).astype(int).to_dict()
+
+    # Sensor correlations with failure
+    correlations = {}
+    if "Target" in df.columns:
+        for col in ["air_temp_k", "proc_temp_k", "rot_speed_rpm", "torque_nm", "tool_wear_min"]:
+            if col in df.columns:
+                correlations[col] = round(float(df[col].corr(df["Target"])), 4)
+
+    # Feature importance from model
+    feat_importance = {}
+    if MODEL_READY and hasattr(CLF, "feature_importances_"):
+        feat_importance = {
+            FEATURE_COLS_ENGINEERED[i]: round(float(v), 4)
+            for i, v in enumerate(CLF.feature_importances_)
+        }
+
+    return jsonify({
+        "failure_dist":    failure_dist,
+        "type_failure":    type_failure,
+        "tw_dist":         tw_dist,
+        "spd_dist":        spd_dist,
+        "correlations":    correlations,
+        "feat_importance": feat_importance,
+        "metrics":         METRICS,
+        "eval_report":     EVAL_REPORT,
+    })
+
+
+@app.route("/api/ibm-status")
+def api_ibm_status():
+    """Return IBM Cloud service connection status."""
+    return jsonify(_ibm_status())
+
+
+@app.route("/outputs/<path:filename>")
+def serve_output(filename):
+    """Serve pre-generated analysis charts from the outputs directory."""
+    return send_from_directory(OUTPUT_DIR, filename)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    port = int(os.getenv("PORT", 5000))
+    port  = int(os.getenv("PORT", 5000))
     debug = os.getenv("FLASK_DEBUG", "false").lower() == "true"
-    logger.info("Starting Predictive Maintenance API on port %d", port)
+    logger.info("Starting Maintenova – Predictive Maintenance API on port %d", port)
     app.run(host="0.0.0.0", port=port, debug=debug)
