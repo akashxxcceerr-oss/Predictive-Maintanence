@@ -48,7 +48,7 @@ logging.basicConfig(
     format="%(asctime)s  %(levelname)s  %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(os.getenv("LOG_FILE", "outputs/flask.log"), mode="a"),
+        logging.StreamHandler(),,
     ],
 )
 logger = logging.getLogger(__name__)
